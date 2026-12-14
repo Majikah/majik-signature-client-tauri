@@ -87,6 +87,11 @@ import type {
   StreamingProgressPayload,
   StreamingSignResult,
   StreamingVerifyArgs,
+  StreamingVerifyResult,
+  StreamingSignV2Options,
+  StreamingVerifyV2Options,
+  StreamingSignerRefV2,
+  ExpectedSignerV2,
   SignTextOptions,
   SignTextResult,
   SkippedItem,
@@ -277,6 +282,121 @@ function validateFileInputMetadata(input: FileInput, field: string): void {
   if (input.mimeType !== undefined) validateBoundedText(input.mimeType, "mimeType", 1_024);
 }
 
+
+function validateStreamingProtocolVersion(protocolVersion?: 1 | 2, v2?: object): void {
+  if (protocolVersion !== undefined && protocolVersion !== 1 && protocolVersion !== 2) {
+    throw new TypeError("protocolVersion must be 1 or 2.");
+  }
+  if (protocolVersion === 1 && v2 !== undefined) {
+    throw new TypeError("V2 options cannot be combined with protocolVersion: 1.");
+  }
+}
+
+function validateStreamingExpectedSignerV2(
+  signer: ExpectedSignerV2,
+  field: string,
+): void {
+  if (!signer || typeof signer !== "object") {
+    throw new TypeError(field + " must be an algorithm-indexed signer descriptor.");
+  }
+  validateBoundedText(signer.signerId, field + ".signerId", 256);
+  if (!Array.isArray(signer.keys) || signer.keys.length === 0 || signer.keys.length > 32) {
+    throw new TypeError(field + ".keys must contain 1–32 registered signature keys.");
+  }
+  const seen = new Set<string>();
+  signer.keys.forEach((entry, index) => {
+    validateRequiredIdentifier(entry.id, field + ".keys[" + index + "].id");
+    validateBoundedText(entry.publicKey, field + ".keys[" + index + "].publicKey", 32_768);
+    if (seen.has(entry.id)) {
+      throw new TypeError(field + ".keys must not contain duplicate algorithm IDs.");
+    }
+    seen.add(entry.id);
+  });
+}
+
+function validateStreamingSignerRefs(
+  refs: StreamingSignerRefV2[] | undefined,
+  field: string,
+): void {
+  if (refs === undefined) return;
+  if (!Array.isArray(refs) || refs.length > MAX_EXPECTED_SIGNERS) {
+    throw new RangeError(field + " must contain no more than " + MAX_EXPECTED_SIGNERS + " signers.");
+  }
+  refs.forEach((reference, index) => {
+    const itemField = field + "[" + index + "]";
+    if (!reference || typeof reference !== "object") {
+      throw new TypeError(itemField + " must be a signer reference.");
+    }
+    if ("contactId" in reference) {
+      validateBoundedText(reference.contactId, itemField + ".contactId", 256);
+    } else if ("accountId" in reference) {
+      validateBoundedText(reference.accountId, itemField + ".accountId", 256);
+    } else {
+      validateStreamingExpectedSignerV2(reference, itemField);
+    }
+  });
+}
+
+function validateStreamingV2SignOptions(
+  options?: StreamingSignV2Options,
+): void {
+  if (!options) return;
+  validateKeyIdList(options.algorithms, "v2.algorithms");
+  if (options.hashAlgorithm !== undefined) {
+    validateBoundedText(options.hashAlgorithm, "v2.hashAlgorithm", 128);
+  }
+  validateStreamingSignerRefs(options.expectedSigners, "v2.expectedSigners");
+  if (options.policy?.signers.mode === "allowlist") {
+    options.policy.signers.allowedSigners.forEach((signer, index) =>
+      validateStreamingExpectedSignerV2(signer, "v2.policy.signers.allowedSigners[" + index + "]"),
+    );
+  }
+  if (options.policy?.algorithms.mode === "allowlist") {
+    validateKeyIdList(options.policy.algorithms.allowedAlgorithms, "v2.policy.algorithms.allowedAlgorithms");
+  }
+  if (options.fileVersion) {
+    if (!Number.isSafeInteger(options.fileVersion.version) || options.fileVersion.version < 1) {
+      throw new RangeError("v2.fileVersion.version must be a positive safe integer.");
+    }
+    validateBoundedText(options.fileVersion.timestamp, "v2.fileVersion.timestamp", 128);
+    validateBoundedText(options.fileVersion.contentHash.alg, "v2.fileVersion.contentHash.alg", 128);
+    validateBoundedText(options.fileVersion.contentHash.hash, "v2.fileVersion.contentHash.hash", 1_024);
+    if (options.fileVersion.previousVersionHash) {
+      validateBoundedText(options.fileVersion.previousVersionHash.alg, "v2.fileVersion.previousVersionHash.alg", 128);
+      validateBoundedText(options.fileVersion.previousVersionHash.hash, "v2.fileVersion.previousVersionHash.hash", 1_024);
+    }
+    if (options.fileVersion.createdBy !== undefined) {
+      validateBoundedText(options.fileVersion.createdBy, "v2.fileVersion.createdBy", 256);
+    }
+    if (options.fileVersion.message !== undefined) {
+      validateBoundedText(options.fileVersion.message, "v2.fileVersion.message", 4_096);
+    }
+  }
+  if (options.trustedTsaSigner) {
+    validateStreamingExpectedSignerV2(options.trustedTsaSigner, "v2.trustedTsaSigner");
+  }
+}
+
+function validateStreamingV2VerifyOptions(
+  options: StreamingVerifyV2Options | undefined,
+  target?: VerifyTarget,
+): void {
+  if (!options) return;
+  validateStreamingSignerRefs(options.expectedSigners, "v2.expectedSigners");
+  if (options.expectedSignerId !== undefined) {
+    validateBoundedText(options.expectedSignerId, "v2.expectedSignerId", 256);
+  }
+  if (options.mimeType !== undefined) {
+    validateBoundedText(options.mimeType, "v2.mimeType", 1_024);
+  }
+  if (options.allowEmbeddedSigners !== undefined && typeof options.allowEmbeddedSigners !== "boolean") {
+    throw new TypeError("v2.allowEmbeddedSigners must be a boolean.");
+  }
+  if (target?.address) {
+    throw new TypeError("V2 streaming verification uses algorithm-indexed signer keys; address targets are not supported.");
+  }
+}
+
 function validateStreamingSignArgs(
   args: StreamingEmbeddedSignArgs | StreamingDetachedSignArgs,
   priorFilePath?: string,
@@ -289,6 +409,8 @@ function validateStreamingSignArgs(
   validateNativePath(args.outputPath, "outputPath");
 /** Invoke the native validate_streaming_options operation. */
   validateStreamingOptions(args.streaming);
+  validateStreamingProtocolVersion(args.protocolVersion, args.v2);
+  validateStreamingV2SignOptions(args.v2);
   if (priorFilePath !== undefined) validateNativePath(priorFilePath, "priorFilePath");
   if (args.ctx?.accountId !== undefined) validateBoundedText(args.ctx.accountId, "accountId", 256);
 /** Invoke the native validate_expected_signers operation. */
@@ -297,6 +419,9 @@ function validateStreamingSignArgs(
   if (args.options?.timestamp !== undefined) validateBoundedText(args.options.timestamp, "timestamp", 128);
   if (args.options?.mimeType !== undefined) validateBoundedText(args.options.mimeType, "mimeType", 1_024);
   if (args.options?.validUntil !== undefined) validateBoundedText(args.options.validUntil, "validUntil", 128);
+  if (args.options && "tsa" in args.options && args.options.tsa && (args.protocolVersion ?? 2) === 2) {
+    throw new TypeError("V2 detached streaming timestamp tokens must be passed through v2.tsa.");
+  }
   if (args.options && "message" in args.options && args.options.message !== undefined) {
     validateBoundedText(args.options.message, "message", 4_096);
   }
@@ -1105,12 +1230,14 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
 
   /** Verify an embedded signature directly from a native file path. */
 /** Invoke the native verify_file_embedded_stream operation. */
-  verifyFileEmbeddedStream(args: StreamingVerifyArgs): Promise<VerifyResult> {
+  verifyFileEmbeddedStream(args: StreamingVerifyArgs): Promise<StreamingVerifyResult> {
     validateOperationId(args.operationId);
     validateNativePath(args.inputPath, "inputPath");
     validateStreamingOptions(args.streaming);
     validateVerificationTarget(args.target);
-    return this.invoke<VerifyResult>(
+    validateStreamingProtocolVersion(args.protocolVersion, args.v2);
+    validateStreamingV2VerifyOptions(args.v2, args.target);
+    return this.invoke<StreamingVerifyResult>(
       "verify_file_embedded_stream",
       compact({ args }),
     );
@@ -1120,13 +1247,15 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
 /** Invoke the native verify_file_detached_stream operation. */
   verifyFileDetachedStream(
     args: StreamingDetachedVerifyArgs,
-  ): Promise<VerifyResult> {
+  ): Promise<StreamingVerifyResult> {
     validateOperationId(args.operationId);
     validateNativePath(args.inputPath, "inputPath");
     validateNativePath(args.envelopePath, "envelopePath");
     validateStreamingOptions(args.streaming);
     validateVerificationTarget(args.target);
-    return this.invoke<VerifyResult>(
+    validateStreamingProtocolVersion(args.protocolVersion, args.v2);
+    validateStreamingV2VerifyOptions(args.v2, args.target);
+    return this.invoke<StreamingVerifyResult>(
       "verify_file_detached_stream",
       compact({ args }),
     );
