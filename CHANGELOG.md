@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.0
+
+- Align the TypeScript facade with `tauri-plugin-majik-signature-client 2.3.0` and the published Rust client 2.3.0.
+- Make native embedded and detached single-file streaming V2-default while preserving explicit V1 selection through `protocolVersion: 1`.
+- Add typed algorithm-agile V2 signer, hash, policy, file-version and TSA streaming options.
+- Return protocol-tagged signing results and the complete V2 file-verification integrity result.
+- Add V2 IPC mapping and preflight validation tests; document compatibility boundaries for prior-path revisions and native-path MJKSMAP batches.
+
 ## 2.2.0
 
 - Align the TypeScript facade with `tauri-plugin-majik-signature-client` 2.2.0.
