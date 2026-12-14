@@ -6,7 +6,7 @@ This policy covers the TypeScript package @majikah/majik-signature-client-tauri.
 
 | Version | Status |
 | --- | --- |
-| 1.6.x | Current supported release line; use the latest patch |
+| 1.7.x | Current supported release line; use the latest patch |
 | Earlier versions | Upgrade to the latest supported release |
 
 This project is independently maintained. Security response and fixes are best-effort, not a contractual SLA.
@@ -39,9 +39,25 @@ Client-side validation is not a security boundary. A modified webview, custom tr
 - This package does not independently retain signing keys or plaintext documents. The native Rust client is responsible for key and storage handling.
 - No independent third-party security audit or certification is claimed.
 
+## Crypto-agile key registry and MJKKEY
+
+- Registry inventory returns algorithm identifiers, status metadata and public keys only. The
+  facade does not expose private-key bytes, private key handles or decrypted account secrets.
+- `addAccountKeys()` sends the supplied mnemonic and current passphrase to the native IPC
+  operation because Rust must verify derivation provenance and vault authority. The native
+  argument DTO zeroizes those secret fields on drop. The webview caller remains responsible for
+  avoiding logs, telemetry, persistent storage and unnecessary copies of those input strings.
+- `exportAccountMJKKEY()` returns an encrypted account container. The native operation locks
+  and persists the source account before returning; the facade refreshes its account read-model
+  to reflect that state transition.
+- `importAccountMJKKEY()` transfers encrypted container bytes to Rust. The imported account
+  remains locked until the host explicitly unlocks it.
+- These methods require the native Tauri plugin 2.2.x or later and the relevant command
+  permissions when the host app uses a restrictive capability allowlist.
+
 ## Client-side preflight limits
 
-The facade mirrors the current Rust plugin 1.6.0 input bounds for fast rejection:
+The facade mirrors the current Rust plugin 2.2.x input bounds for fast rejection:
 
 | Input | Limit |
 | --- | --- |

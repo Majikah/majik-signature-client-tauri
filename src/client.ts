@@ -35,6 +35,11 @@ import type {
   FileSignatureInfo,
   HistoryLog,
   HistorySource,
+  AddAccountKeysOptions,
+  ImportedAccount,
+  KeyId,
+  KeyInfo,
+  MJKKEYBytes,
   Json,
   MajikChainAnchor,
   MajikSignatureJSON,
@@ -410,6 +415,62 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
 /** Invoke the native hydrate_signature_client operation. */
   hydrateSignatureClient(): Promise<SigHydrateReport> {
     return this.invoke<SigHydrateReport>("hydrate");
+  }
+
+  // ── Crypto-agile key registry & encrypted MJKKEY transfer ──────────────────
+
+  /** List every namespaced algorithm ID supported by this native plugin build. */
+  getSupportedKeyIds(): Promise<KeyId[]> {
+    return this.invoke<KeyId[]>("supported_key_ids");
+  }
+
+  /**
+   * List registered key metadata and public keys for an account.
+   * This command does not expose private-key bytes or keypair handles.
+   */
+  listAccountKeys(id: string): Promise<KeyInfo[]> {
+    return this.invoke<KeyInfo[]>("list_account_keys", { id });
+  }
+
+  /** Check whether an account has one registered algorithm. */
+  hasAccountKey(id: string, keyId: KeyId): Promise<boolean> {
+    return this.invoke<boolean>("has_account_key", { id, keyId });
+  }
+
+  /** Check whether an account has every algorithm in the supplied list. */
+  hasAccountKeys(id: string, keyIds: KeyId[]): Promise<boolean> {
+    return this.invoke<boolean>("has_account_keys", { id, keyIds });
+  }
+
+  /**
+   * Add algorithms to an existing account using its mnemonic and current passphrase.
+   * Secret handling and key derivation are performed by the native Rust client.
+   */
+  addAccountKeys(options: AddAccountKeysOptions): Promise<KeyId[]> {
+    return this.mutate<KeyId[]>("add_account_keys", {
+      args: compact({ ...options }),
+    });
+  }
+
+  /**
+   * Export the encrypted MJKKEY account container.
+   * The native operation locks and persists the source account; mutate() refreshes the read-model.
+   */
+  exportAccountMJKKEY(id: string): Promise<MJKKEYBytes> {
+    return this.mutate<MJKKEYBytes>("export_account_mjkkey", { id });
+  }
+
+  /**
+   * Import an encrypted MJKKEY container.
+   * Accepts binary bytes or a number array; native Rust leaves the imported account locked.
+   */
+  importAccountMJKKEY(
+    input: Uint8Array | readonly number[],
+    meta?: MajikContactMeta,
+  ): Promise<ImportedAccount> {
+    return this.mutate<ImportedAccount>("import_account_mjkkey", {
+      args: compact({ input: Array.from(input), meta }),
+    });
   }
 
   /** Reset managed signature data while preserving audit history. */

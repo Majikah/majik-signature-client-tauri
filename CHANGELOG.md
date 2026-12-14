@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0
+
+- Expose the seven crypto-agile key registry and encrypted MJKKEY Tauri commands.
+- Add typed registry, add-key and encrypted-account import/export DTOs.
+- Refresh the synchronous account read-model after key addition and MJKKEY transfer operations.
+- Document the native plugin 2.2.x requirement, permission identifiers and key-custody boundary.
+
+
 ## 1.6.0
 
 - Align the facade package version with the Rust client and Tauri plugin at 1.6.0.

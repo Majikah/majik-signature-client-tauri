@@ -2,7 +2,7 @@
 
 TypeScript facade over `tauri-plugin-majik-signature-client`. Extends `MajikKeyClientTauri` (accounts, lock/unlock,
 passphrases, synchronous read-model and its events) and adds contacts, groups, stamps, logs, preferences, signing and
-verification, seals, signature maps, backups, and bounded-memory native-path streaming. 113 typed methods.
+verification, seals, signature maps, backups, and bounded-memory native-path streaming. 120 typed methods.
 
 ```ts
 const majik = await MajikSignatureClientTauri.open({ onUnlockRequested: askForPassphrase });
@@ -20,6 +20,48 @@ Files: pass `{ path }` (Rust reads/validates; nothing large crosses IPC) or, for
 Results: `output.path` writes to disk; otherwise read `outputBytes(result.file)` / `outputBlob(...)`.
 Errors are `MajikKeyClientError` with `.kind` (`unlockRequired`, `fileNotFound`, `fileNotAFile`, `fileUnreadable`, `fileEmpty`,
 `fileTooLarge`, `fileInvalid`, `fileExists`, `fileWriteFailed`, ...).
+
+## Crypto-agile key registry and MJKKEY
+
+The facade exposes the signature plugin's crypto-agile registry commands. These methods require
+`tauri-plugin-majik-signature-client` **2.2.x or later**.
+
+```ts
+const accountId = majik.getActiveAccountId()!;
+
+// Discover algorithms and inspect non-secret account key metadata.
+const supported = await majik.getSupportedKeyIds();
+const accountKeys = await majik.listAccountKeys(accountId);
+const hasMldsa = await majik.hasAccountKey(accountId, "pq:ml-dsa-87");
+
+// Add another supported algorithm. Pass secrets directly to the native operation;
+// do not log or persist the mnemonic/passphrase in the webview.
+await majik.addAccountKeys({
+  id: accountId,
+  keyIds: ["pq:slh-dsa-256s"],
+  mnemonic,
+  passphrase,
+});
+
+// MJKKEY is an encrypted account container. Export locks the source account.
+const backupBytes = await majik.exportAccountMJKKEY(accountId);
+const restored = await majik.importAccountMJKKEY(
+  Uint8Array.from(backupBytes),
+  { label: "Restored account" },
+);
+// Imported accounts remain locked until explicitly unlocked.
+await majik.unlockAccount(restored.id, restoredPassphrase);
+```
+
+`getSupportedKeyIds()`, `listAccountKeys()`, and the key-presence checks return registry
+identifiers, metadata and public keys only. They do not return private-key bytes. MJKKEY export
+returns a JSON-compatible byte array; import accepts either `Uint8Array` or a readonly number
+array and refreshes the account read-model after the native operation.
+
+When your Tauri app uses a restrictive capability allowlist, include the corresponding command
+permissions: `allow-supported-key-ids`, `allow-list-account-keys`,
+`allow-has-account-key`, `allow-has-account-keys`, `allow-add-account-keys`,
+`allow-export-account-mjkkey`, and `allow-import-account-mjkkey`.
 
 ## Native-path streaming
 

@@ -12,6 +12,42 @@ import type {
 
 export type { MajikContactMeta, MajikKeyJson, SerializedMajikContact };
 
+
+/** Canonical namespaced identifier for a registered cryptographic algorithm. */
+export type KeyId = string;
+
+/**
+ * Non-secret metadata for one account key. Registry inventory never returns private-key bytes.
+ */
+export interface KeyInfo {
+  id: KeyId;
+  family: "classic" | "pq" | "web3";
+  purpose: "kem" | "key-agreement" | "signature" | "wallet";
+  kind: "stored" | "derived";
+  status: "stable" | "experimental" | "reserved" | "unsupported";
+  /** Base64 public key, omitted when unavailable (for example, a locked derived key). */
+  publicKeyBase64?: string;
+}
+
+/** Arguments required to add registry algorithms to an existing account. */
+export interface AddAccountKeysOptions {
+  id: string;
+  keyIds: KeyId[];
+  /** Account mnemonic used to prove deterministic derivation provenance. */
+  mnemonic: string;
+  /** Current account passphrase used to authorize vault access. */
+  passphrase: string;
+}
+
+/** MJKKEY encrypted container bytes as serialized over Tauri's JSON IPC bridge. */
+export type MJKKEYBytes = number[];
+
+/** Minimal result returned after importing an encrypted MJKKEY account. */
+export interface ImportedAccount {
+  id: string;
+  fingerprint: string;
+}
+
 /** Public TypeScript wire shape for Json in the signature-client facade. */
 export type Json = { [key: string]: unknown };
 
