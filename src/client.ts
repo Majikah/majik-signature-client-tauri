@@ -381,6 +381,9 @@ function validateStreamingV2VerifyOptions(
   options: StreamingVerifyV2Options | undefined,
   target?: VerifyTarget,
 ): void {
+  if (target?.address) {
+    throw new TypeError("V2 streaming verification uses algorithm-indexed signer keys; address targets are not supported.");
+  }
   if (!options) return;
   validateStreamingSignerRefs(options.expectedSigners, "v2.expectedSigners");
   if (options.expectedSignerId !== undefined) {
