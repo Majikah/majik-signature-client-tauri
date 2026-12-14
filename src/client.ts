@@ -384,8 +384,8 @@ function validateStreamingV2VerifyOptions(
   options: StreamingVerifyV2Options | undefined,
   target?: VerifyTarget,
 ): void {
-  if (target?.address || target?.publicKeyBase64) {
-    throw new TypeError("V2 streaming verification uses algorithm-indexed signer keys; use v2.expectedSigners or a local account/contact instead of legacy address/publicKeyBase64 targets.");
+  if (target?.address) {
+    throw new TypeError("V2 streaming verification uses algorithm-indexed signer keys; use v2.expectedSigners or a local account/contact instead of legacy address targets.");
   }
   if (!options) return;
   validateStreamingSignerRefs(options.expectedSigners, "v2.expectedSigners");
