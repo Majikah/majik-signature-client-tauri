@@ -398,9 +398,6 @@ function validateStreamingV2VerifyOptions(
   if (options.allowEmbeddedSigners !== undefined && typeof options.allowEmbeddedSigners !== "boolean") {
     throw new TypeError("v2.allowEmbeddedSigners must be a boolean.");
   }
-  if (target?.address) {
-    throw new TypeError("V2 streaming verification uses algorithm-indexed signer keys; address targets are not supported.");
-  }
 }
 
 function validateStreamingSignArgs(
@@ -1248,7 +1245,9 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     validateStreamingOptions(args.streaming);
     validateVerificationTarget(args.target);
     validateStreamingProtocolVersion(args.protocolVersion, args.v2);
-    validateStreamingV2VerifyOptions(args.v2, args.target);
+    if ((args.protocolVersion ?? 2) === 2) {
+      validateStreamingV2VerifyOptions(args.v2, args.target);
+    }
     return this.invoke<StreamingVerifyResult>(
       "verify_file_embedded_stream",
       compact({ args }),
@@ -1266,7 +1265,9 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     validateStreamingOptions(args.streaming);
     validateVerificationTarget(args.target);
     validateStreamingProtocolVersion(args.protocolVersion, args.v2);
-    validateStreamingV2VerifyOptions(args.v2, args.target);
+    if ((args.protocolVersion ?? 2) === 2) {
+      validateStreamingV2VerifyOptions(args.v2, args.target);
+    }
     return this.invoke<StreamingVerifyResult>(
       "verify_file_detached_stream",
       compact({ args }),
