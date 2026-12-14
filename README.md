@@ -70,6 +70,26 @@ creation and recovery; the mandatory core account keys remain included.
 JavaScript strings short-lived and never log or persist them. MJKKEY import/export transfers the
 encrypted account container; it is not a plaintext private-key export.
 
+## Native plugin compatibility
+
+This facade release requires `tauri-plugin-majik-signature-client` **2.2.0 or later**.
+The crypto-agile registry and MJKKEY methods invoke commands introduced in native plugin 2.2.0;
+an older native plugin will report those commands as unavailable.
+
+If your Tauri application uses a restrictive capability allowlist, grant the individual permissions
+needed by the operations your webview calls:
+
+- `majik-signature-client:allow-supported-key-ids`
+- `majik-signature-client:allow-list-account-keys`
+- `majik-signature-client:allow-has-account-key`
+- `majik-signature-client:allow-has-account-keys`
+- `majik-signature-client:allow-add-account-keys`
+- `majik-signature-client:allow-export-account-mjkkey`
+- `majik-signature-client:allow-import-account-mjkkey`
+
+The plugin's `majik-signature-client:default` permission already enables its full command surface.
+Use the narrower per-command permissions when granting only the minimum required access.
+
 ## Native-path streaming
 
 For multi-gigabyte files, use the streaming methods instead of the legacy `FileInput` methods.
@@ -109,7 +129,7 @@ Use `getSystemProfile()` and `getRecommendedStreamingConfig()` to inspect the na
 
 
 Subclass it for online features (`MajikSignatureClientDatabase`): `this.invoke()` for any command, your own axios layer on top.
-`npm run build` first builds `../majik-key-client-tauri-ts` (a `file:` dependency).
+`npm ci` installs the published peer and development dependencies; `npm run typecheck`, `npm test` and `npm run build` validate the facade package.
 
 
 ## Native-path streaming batches (1.6.0)
