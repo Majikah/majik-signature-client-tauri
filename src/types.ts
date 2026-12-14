@@ -505,6 +505,8 @@ export type StreamingSignerRefV2 =
 export interface StreamingSignV2Options {
   /** Registered signature algorithm identifiers; omission uses Ed25519 + ML-DSA-87. */
   algorithms?: KeyId[];
+  /** Existing detached V2 MJKSIG envelope to extend; native validation applies a 16 MiB ceiling. */
+  existingEnvelope?: FileInput;
   /** Namespaced hash identifier such as `hash:sha-512`. */
   hashAlgorithm?: string;
   /** Optional V2 policy to establish for a new envelope. */
