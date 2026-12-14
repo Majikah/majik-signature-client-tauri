@@ -5,15 +5,37 @@
  */
 
 import type {
+  BackupAccountOptions as BaseBackupAccountOptions,
+  CreateAccountOptions as BaseCreateAccountOptions,
+  CreatedAccount,
   MajikContactMeta,
   MajikKeyJson,
+  ReplacePassphraseOptions as BaseReplacePassphraseOptions,
   SerializedMajikContact,
 } from "@majikah/majik-key-client-tauri";
 
-export type { MajikContactMeta, MajikKeyJson, SerializedMajikContact };
+export type { CreatedAccount, MajikContactMeta, MajikKeyJson, SerializedMajikContact };
 
 /** Canonical, namespaced algorithm identifier (for example, `pq:ml-dsa-87`). */
 export type KeyId = string;
+
+/** Account creation options with optional additional crypto-agile algorithms. */
+export interface CreateAccountOptions extends BaseCreateAccountOptions {
+  /** Additional registry algorithms; the mandatory core account keys are always included. */
+  keys?: KeyId[];
+}
+
+/** Mnemonic-backup import/replacement options with optional additional algorithms. */
+export interface BackupAccountOptions extends BaseBackupAccountOptions {
+  /** Additional registry algorithms; existing supported algorithms are preserved. */
+  keys?: KeyId[];
+}
+
+/** Passphrase-replacement options with optional additional algorithms. */
+export interface ReplacePassphraseOptions extends BaseReplacePassphraseOptions {
+  /** Additional registry algorithms; existing supported algorithms are preserved. */
+  keys?: KeyId[];
+}
 
 /** Public, non-secret metadata returned by the native key registry. */
 export interface KeyInfo {

@@ -13,6 +13,13 @@ const signed = await majik.signFile({
 });
 const result = await majik.verifyFile({ input: { path: signed.file.path! }, target: { accountId: majik.getActiveAccountId()! } });
 
+// Optional additional algorithms; the mandatory core account keys are always included.
+await majik.createAccount({
+  mnemonic,
+  passphrase,
+  keys: ["pq:ml-kem-1024", "pq:ml-dsa-65"],
+});
+
 await majik.withSigningSession(undefined, async () => { /* several signs, one unlock */ });
 majik.onSig("new-stamp", (stamp) => {});
 ```
@@ -47,6 +54,11 @@ const imported = await majik.importAccountMJKKEY(encryptedAccount, {
 });
 // Imported accounts remain locked until explicitly unlocked.
 ```
+
+The optional `keys` field is also available on `createAccount()`,
+`importAccountFromMnemonicBackup()`, `replaceAccountFromMnemonicBackup()` and
+`replacePassphrase()`. These APIs allow additional algorithms to be selected during account
+creation and recovery; the mandatory core account keys remain included.
 
 `addAccountKeys()` requires both the account mnemonic and passphrase as proofs. Keep those
 JavaScript strings short-lived and never log or persist them. MJKKEY import/export transfers the

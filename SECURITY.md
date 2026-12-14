@@ -25,7 +25,7 @@ Include the affected package version, host OS, Tauri version, relevant facade me
 
 - Provides typed TypeScript methods and camelCase DTOs for the native tauri-plugin-majik-signature-client IPC command surface.
 - Exposes crypto-agile key registry reads as identifiers, public metadata and public keys only; private key bytes are not returned to the webview.
-- Sends mnemonic and passphrase inputs for key addition to the Rust plugin for verification. JavaScript strings cannot be reliably zeroized, so applications should keep them short-lived and must not log or persist them.
+- Sends mnemonic and passphrase inputs for account creation, recovery and key addition to the Rust plugin. JavaScript strings cannot be reliably zeroized, so applications should keep them short-lived and must not log or persist them.
 - Transfers MJKKEY as encrypted container bytes. Export locks and persists the source account; import leaves the restored account locked.
 - Subscribes to the plugin's state and streaming progress event channels.
 - Performs early client-side validation for known IPC limits to improve feedback and prevent accidental oversized requests.

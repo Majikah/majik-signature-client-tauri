@@ -12,10 +12,14 @@ import {
 import type {
   AddAccountKeysOptions,
   ApiResponse,
+  BackupAccountOptions,
+  CreateAccountOptions,
+  CreatedAccount,
   ImportedAccount,
   KeyId,
   KeyInfo,
   MJKKEYBytes,
+  ReplacePassphraseOptions,
   AppDataSummary,
   BackupType,
   BatchDetached,
@@ -323,6 +327,19 @@ function validateRequiredIdentifier(value: string, field: string): void {
   validateBoundedText(value, field, 256);
 }
 
+function validateKeyIdList(keyIds: KeyId[] | undefined, field: string): void {
+  if (keyIds === undefined) return;
+  if (!Array.isArray(keyIds)) throw new TypeError(field + " must be an array.");
+  const seen = new Set<string>();
+  keyIds.forEach((keyId, index) => {
+    validateRequiredIdentifier(keyId, field + "[" + index + "]");
+    if (seen.has(keyId)) {
+      throw new TypeError(field + " must not contain duplicates: " + keyId);
+    }
+    seen.add(keyId);
+  });
+}
+
 function normalizeMJKKEYInput(input: Uint8Array | readonly number[]): number[] {
   if (input.length === 0) throw new RangeError("MJKKEY input must not be empty.");
   const bytes = Array.from(input);
@@ -480,6 +497,44 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     return this.invoke<void>("update_own_account_meta", compact({ id, meta }));
   }
 
+  // ── Crypto-agile account creation and recovery ──────────────────────────────
+
+  /** Create an account with optional additional registry algorithms. */
+  override createAccount(options: CreateAccountOptions): Promise<CreatedAccount> {
+    validateKeyIdList(options.keys, "keys");
+    return this.mutate<CreatedAccount>("create_account", {
+      args: compact({ ...options }),
+    });
+  }
+
+  /** Import a mnemonic backup with optional additional registry algorithms. */
+  override importAccountFromMnemonicBackup(
+    options: BackupAccountOptions,
+  ): Promise<ImportedAccount> {
+    validateKeyIdList(options.keys, "keys");
+    return this.mutate<ImportedAccount>("import_account_from_mnemonic_backup", {
+      args: compact({ ...options }),
+    });
+  }
+
+  /** Replace an account from a mnemonic backup while preserving requested algorithms. */
+  override replaceAccountFromMnemonicBackup(
+    options: BackupAccountOptions,
+  ): Promise<ImportedAccount> {
+    validateKeyIdList(options.keys, "keys");
+    return this.mutate<ImportedAccount>("replace_account_from_mnemonic_backup", {
+      args: compact({ ...options }),
+    });
+  }
+
+  /** Recover an account under a new passphrase with optional additional registry algorithms. */
+  override replacePassphrase(options: ReplacePassphraseOptions): Promise<string> {
+    validateKeyIdList(options.keys, "keys");
+    return this.mutate<string>("replace_passphrase", {
+      args: compact({ ...options }),
+    });
+  }
+
   // ── Crypto-agile key registry and encrypted account transfer ────────────────
 
   /** List the algorithm identifiers supported by the native Rust key registry. */
@@ -503,10 +558,7 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
   /** Check whether an account contains the requested set of registered keys. */
   hasAccountKeys(id: string, keyIds: KeyId[]): Promise<boolean> {
     validateRequiredIdentifier(id, "id");
-    if (!Array.isArray(keyIds)) throw new TypeError("keyIds must be an array.");
-    keyIds.forEach((keyId, index) =>
-      validateRequiredIdentifier(keyId, "keyIds[" + index + "]"),
-    );
+    validateKeyIdList(keyIds, "keyIds");
     return this.invoke<boolean>("has_account_keys", compact({ id, keyIds }));
   }
 
@@ -519,14 +571,7 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     if (!Array.isArray(options.keyIds) || options.keyIds.length === 0) {
       throw new TypeError("keyIds must contain at least one algorithm identifier.");
     }
-    const seen = new Set<string>();
-    options.keyIds.forEach((keyId, index) => {
-      validateRequiredIdentifier(keyId, "keyIds[" + index + "]");
-      if (seen.has(keyId)) {
-        throw new TypeError("keyIds must not contain duplicates: " + keyId);
-      }
-      seen.add(keyId);
-    });
+    validateKeyIdList(options.keyIds, "keyIds");
     return this.mutate<KeyId[]>("add_account_keys", {
       args: compact({ ...options }),
     });
