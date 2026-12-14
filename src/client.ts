@@ -375,6 +375,9 @@ function validateStreamingV2SignOptions(
   if (options.trustedTsaSigner) {
     validateStreamingExpectedSignerV2(options.trustedTsaSigner, "v2.trustedTsaSigner");
   }
+  if (options.existingEnvelope) {
+    validateFileInputMetadata(options.existingEnvelope, "v2.existingEnvelope");
+  }
 }
 
 function validateStreamingV2VerifyOptions(
@@ -414,6 +417,12 @@ function validateStreamingSignArgs(
   validateStreamingOptions(args.streaming);
   validateStreamingProtocolVersion(args.protocolVersion, args.v2);
   validateStreamingV2SignOptions(args.v2);
+  if ((args.protocolVersion ?? 2) === 2 && args.options?.expectedSigners?.length) {
+    throw new TypeError("V2 streaming signer descriptors must be supplied through v2.expectedSigners.");
+  }
+  if ((args.protocolVersion ?? 2) === 2 && args.options && "existingEnvelope" in args.options && args.options.existingEnvelope) {
+    throw new TypeError("V2 streaming detached co-signing uses v2.existingEnvelope.");
+  }
   if (priorFilePath !== undefined) validateNativePath(priorFilePath, "priorFilePath");
   if (args.ctx?.accountId !== undefined) validateBoundedText(args.ctx.accountId, "accountId", 256);
 /** Invoke the native validate_expected_signers operation. */
