@@ -534,9 +534,21 @@ export interface StreamingVerifyV2Options {
   forceFallback?: boolean;
 }
 
-/** Per-signer result from V2 file streaming verification. */
+/** Native Rust V2 verification record nested inside each streaming file-signer result. */
+export interface StreamingVerificationResultV2 extends Json {
+  valid: boolean;
+  signerId?: string | null;
+  contentHash?: { alg: string; hash: string } | null;
+  algorithms?: KeyId[] | null;
+  timestamp: string;
+  contentType?: string | null;
+  expired?: boolean | null;
+  reason?: string | null;
+}
+
+/** Per-signer result from the native Rust V2 file-streaming verifier. */
 export interface StreamingFileSignatureVerificationV2 {
-  verification: VerificationResult;
+  verification: StreamingVerificationResultV2;
   keySource: "caller" | "embedded";
   handler: string;
   commitmentOnly?: boolean;
