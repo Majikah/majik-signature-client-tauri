@@ -1,0 +1,126 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  MajikSignatureClientTauri,
+  type Transport,
+} from "../src/index.js";
+
+class FakeTransport implements Transport {
+  calls: Array<{ command: string; args: Record<string, unknown> | undefined }> = [];
+
+  async invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+    this.calls.push({ command, args });
+    switch (command) {
+      case "open_session":
+        return {
+          report: null,
+          snapshot: { accounts: [], activeAccountId: null, status: [] },
+        } as T;
+      case "get_snapshot":
+        return { accounts: [], activeAccountId: null, status: [] } as T;
+      case "supported_key_ids":
+        return ["pq:ml-dsa-87"] as T;
+      case "list_account_keys":
+        return [{
+          id: "pq:ml-dsa-87",
+          family: "pq",
+          purpose: "signature",
+          kind: "stored",
+          status: "stable",
+          publicKeyBase64: "cHVibGljLWtleQ==",
+        }] as T;
+      case "has_account_key":
+      case "has_account_keys":
+        return true as T;
+      case "add_account_keys":
+        return ["pq:ml-dsa-65"] as T;
+      case "export_account_mjkkey":
+        return [77, 74, 75, 75, 69, 89] as T;
+      case "import_account_mjkkey":
+        return { id: "imported-account", fingerprint: "fingerprint" } as T;
+      default:
+        return undefined as T;
+    }
+  }
+
+  async listen<T>(_event: string, _handler: (payload: T) => void): Promise<() => void> {
+    return () => undefined;
+  }
+}
+
+describe("crypto-agile key registry facade", () => {
+  it("maps registry queries and mutations to the signature plugin IPC contract", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+
+    expect(await client.getSupportedKeyIds()).toEqual(["pq:ml-dsa-87"]);
+    expect(await client.listAccountKeys("account-1")).toMatchObject([
+      { id: "pq:ml-dsa-87", family: "pq", purpose: "signature", status: "stable" },
+    ]);
+    expect(await client.hasAccountKey("account-1", "pq:ml-dsa-87")).toBe(true);
+    expect(await client.hasAccountKeys("account-1", ["pq:ml-dsa-87"])).toBe(true);
+
+    expect(await client.addAccountKeys({
+      id: "account-1",
+      keyIds: ["pq:ml-dsa-65"],
+      mnemonic: "test mnemonic",
+      passphrase: "test passphrase",
+    })).toEqual(["pq:ml-dsa-65"]);
+
+    expect(await client.exportAccountMJKKEY("account-1")).toEqual([77, 74, 75, 75, 69, 89]);
+    expect(await client.importAccountMJKKEY(
+      Uint8Array.of(77, 74, 75, 75, 69, 89),
+      { label: "Imported account" },
+    )).toEqual({ id: "imported-account", fingerprint: "fingerprint" });
+
+    const nativeCalls = transport.calls.filter(
+      ({ command }) => command !== "open_session" && command !== "get_snapshot",
+    );
+    expect(nativeCalls).toEqual([
+      { command: "supported_key_ids", args: undefined },
+      { command: "list_account_keys", args: { id: "account-1" } },
+      { command: "has_account_key", args: { id: "account-1", keyId: "pq:ml-dsa-87" } },
+      { command: "has_account_keys", args: { id: "account-1", keyIds: ["pq:ml-dsa-87"] } },
+      {
+        command: "add_account_keys",
+        args: {
+          args: {
+            id: "account-1",
+            keyIds: ["pq:ml-dsa-65"],
+            mnemonic: "test mnemonic",
+            passphrase: "test passphrase",
+          },
+        },
+      },
+      { command: "export_account_mjkkey", args: { id: "account-1" } },
+      {
+        command: "import_account_mjkkey",
+        args: { args: { input: [77, 74, 75, 75, 69, 89], meta: { label: "Imported account" } } },
+      },
+    ]);
+
+    // Every mutation refreshes the inherited account read-model.
+    expect(transport.calls.filter(({ command }) => command === "get_snapshot")).toHaveLength(3);
+    await client.dispose();
+  });
+
+  it("rejects malformed identifiers, duplicate key requests and invalid MJKKEY bytes before IPC", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const initialCalls = transport.calls.length;
+
+    expect(() => client.listAccountKeys("")).toThrow();
+    expect(() => client.hasAccountKey("account-1", "")).toThrow();
+    expect(() => client.addAccountKeys({
+      id: "account-1",
+      keyIds: ["pq:ml-dsa-65", "pq:ml-dsa-65"],
+      mnemonic: "test mnemonic",
+      passphrase: "test passphrase",
+    })).toThrow(/duplicates/);
+    expect(() => client.importAccountMJKKEY([])).toThrow(/must not be empty/);
+    expect(() => client.importAccountMJKKEY([77, 256])).toThrow(/invalid byte/);
+
+    expect(transport.calls).toHaveLength(initialCalls);
+    await client.dispose();
+  });
+});
