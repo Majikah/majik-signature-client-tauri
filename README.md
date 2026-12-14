@@ -1,8 +1,8 @@
 # @majikah/majik-signature-client-tauri
 
 TypeScript facade over `tauri-plugin-majik-signature-client`. Extends `MajikKeyClientTauri` (accounts, lock/unlock,
-passphrases, synchronous read-model and its events) and adds contacts, groups, stamps, logs, preferences, signing and
-verification, seals, signature maps, backups, and bounded-memory native-path streaming. 113 typed methods.
+passphrases, synchronous read-model and its events) and adds crypto-agile key registry and encrypted MJKKEY transfer,
+contacts, groups, stamps, logs, preferences, signing and verification, seals, signature maps, backups, and native-path streaming.
 
 ```ts
 const majik = await MajikSignatureClientTauri.open({ onUnlockRequested: askForPassphrase });
@@ -13,6 +13,13 @@ const signed = await majik.signFile({
 });
 const result = await majik.verifyFile({ input: { path: signed.file.path! }, target: { accountId: majik.getActiveAccountId()! } });
 
+// Optional additional algorithms; the mandatory core account keys are always included.
+await majik.createAccount({
+  mnemonic,
+  passphrase,
+  keys: ["pq:ml-kem-1024", "pq:ml-dsa-65"],
+});
+
 await majik.withSigningSession(undefined, async () => { /* several signs, one unlock */ });
 majik.onSig("new-stamp", (stamp) => {});
 ```
@@ -20,6 +27,42 @@ Files: pass `{ path }` (Rust reads/validates; nothing large crosses IPC) or, for
 Results: `output.path` writes to disk; otherwise read `outputBytes(result.file)` / `outputBlob(...)`.
 Errors are `MajikKeyClientError` with `.kind` (`unlockRequired`, `fileNotFound`, `fileNotAFile`, `fileUnreadable`, `fileEmpty`,
 `fileTooLarge`, `fileInvalid`, `fileExists`, `fileWriteFailed`, ...).
+
+## Crypto-agile account keys and MJKKEY
+
+The facade exposes the plugin's crypto-agile key registry. `KeyId` is an open string type so new
+namespaced algorithms can be added without waiting for a TypeScript union update. Registry reads
+return algorithm identifiers, public metadata and public keys only; private key material remains
+inside Rust.
+
+```ts
+const supported = await majik.getSupportedKeyIds();
+const accountKeys = await majik.listAccountKeys(accountId);
+const hasMlDsa = await majik.hasAccountKey(accountId, "pq:ml-dsa-87");
+
+await majik.addAccountKeys({
+  id: accountId,
+  keyIds: ["pq:ml-dsa-65"],
+  mnemonic,
+  passphrase,
+});
+
+const encryptedAccount = await majik.exportAccountMJKKEY(accountId);
+// Export locks and persists the source account.
+const imported = await majik.importAccountMJKKEY(encryptedAccount, {
+  label: "Imported account",
+});
+// Imported accounts remain locked until explicitly unlocked.
+```
+
+The optional `keys` field is also available on `createAccount()`,
+`importAccountFromMnemonicBackup()`, `replaceAccountFromMnemonicBackup()` and
+`replacePassphrase()`. These APIs allow additional algorithms to be selected during account
+creation and recovery; the mandatory core account keys remain included.
+
+`addAccountKeys()` requires both the account mnemonic and passphrase as proofs. Keep those
+JavaScript strings short-lived and never log or persist them. MJKKEY import/export transfers the
+encrypted account container; it is not a plaintext private-key export.
 
 ## Native-path streaming
 

@@ -6,7 +6,8 @@ This policy covers the TypeScript package @majikah/majik-signature-client-tauri.
 
 | Version | Status |
 | --- | --- |
-| 1.6.x | Current supported release line; use the latest patch |
+| 2.2.x | Current supported release line; use the latest patch |
+| 1.6.x | Earlier release line |
 | Earlier versions | Upgrade to the latest supported release |
 
 This project is independently maintained. Security response and fixes are best-effort, not a contractual SLA.
@@ -23,6 +24,9 @@ Include the affected package version, host OS, Tauri version, relevant facade me
 ## What this package does
 
 - Provides typed TypeScript methods and camelCase DTOs for the native tauri-plugin-majik-signature-client IPC command surface.
+- Exposes crypto-agile key registry reads as identifiers, public metadata and public keys only; private key bytes are not returned to the webview.
+- Sends mnemonic and passphrase inputs for account creation, recovery and key addition to the Rust plugin. JavaScript strings cannot be reliably zeroized, so applications should keep them short-lived and must not log or persist them.
+- Transfers MJKKEY as encrypted container bytes. Export locks and persists the source account; import leaves the restored account locked.
 - Subscribes to the plugin's state and streaming progress event channels.
 - Performs early client-side validation for known IPC limits to improve feedback and prevent accidental oversized requests.
 - Does not implement signing algorithms, key storage, file canonicalization, hashing, signature parsing or verification. Those operations are performed by the Rust client and cryptographic dependencies inside the host process.
@@ -41,7 +45,7 @@ Client-side validation is not a security boundary. A modified webview, custom tr
 
 ## Client-side preflight limits
 
-The facade mirrors the current Rust plugin 1.6.0 input bounds for fast rejection:
+The facade mirrors the current Rust plugin 2.2.0 input bounds for fast rejection:
 
 | Input | Limit |
 | --- | --- |

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.0
+
+- Align the TypeScript facade with `tauri-plugin-majik-signature-client` 2.2.0.
+- Expose the crypto-agile key registry: supported IDs, account inventory, key-presence checks and key addition.
+- Expose encrypted MJKKEY account import/export with byte-safe IPC serialization and read-model refresh after mutations.
+- Allow additional registry algorithms to be selected during account creation, mnemonic-backup import/replacement and passphrase recovery.
+- Add typed registry/transfer DTOs, preflight validation, command-mapping tests and updated security guidance.
+
 ## 1.6.0
 
 - Align the facade package version with the Rust client and Tauri plugin at 1.6.0.

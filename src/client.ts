@@ -10,7 +10,16 @@ import {
 } from "@majikah/majik-key-client-tauri";
 
 import type {
+  AddAccountKeysOptions,
   ApiResponse,
+  BackupAccountOptions,
+  CreateAccountOptions,
+  CreatedAccount,
+  ImportedAccount,
+  KeyId,
+  KeyInfo,
+  MJKKEYBytes,
+  ReplacePassphraseOptions,
   AppDataSummary,
   BackupType,
   BatchDetached,
@@ -311,6 +320,38 @@ function validateVerificationTarget(target?: VerifyTarget, requireTrusted = fals
 }
 
 
+function validateRequiredIdentifier(value: string, field: string): void {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new TypeError(field + " must not be empty.");
+  }
+  validateBoundedText(value, field, 256);
+}
+
+function validateKeyIdList(keyIds: KeyId[] | undefined, field: string): void {
+  if (keyIds === undefined) return;
+  if (!Array.isArray(keyIds)) throw new TypeError(field + " must be an array.");
+  const seen = new Set<string>();
+  keyIds.forEach((keyId, index) => {
+    validateRequiredIdentifier(keyId, field + "[" + index + "]");
+    if (seen.has(keyId)) {
+      throw new TypeError(field + " must not contain duplicates: " + keyId);
+    }
+    seen.add(keyId);
+  });
+}
+
+function normalizeMJKKEYInput(input: Uint8Array | readonly number[]): number[] {
+  if (input.length === 0) throw new RangeError("MJKKEY input must not be empty.");
+  const bytes = Array.from(input);
+  for (let index = 0; index < bytes.length; index += 1) {
+    const byte = bytes[index];
+    if (!Number.isInteger(byte) || byte < 0 || byte > 255) {
+      throw new TypeError("MJKKEY input contains an invalid byte at index " + index + ".");
+    }
+  }
+  return bytes;
+}
+
 type AnyOn = (type: string, listener: (payload: unknown) => void) => () => void;
 
 /**
@@ -454,6 +495,109 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
 /** Invoke the native update_own_account_meta operation. */
   updateOwnAccountMeta(id: string, meta: MajikContactMeta): Promise<void> {
     return this.invoke<void>("update_own_account_meta", compact({ id, meta }));
+  }
+
+  // ── Crypto-agile account creation and recovery ──────────────────────────────
+
+  /** Create an account with optional additional registry algorithms. */
+  override createAccount(options: CreateAccountOptions): Promise<CreatedAccount> {
+    validateKeyIdList(options.keys, "keys");
+    return this.mutate<CreatedAccount>("create_account", {
+      args: compact({ ...options }),
+    });
+  }
+
+  /** Import a mnemonic backup with optional additional registry algorithms. */
+  override importAccountFromMnemonicBackup(
+    options: BackupAccountOptions,
+  ): Promise<ImportedAccount> {
+    validateKeyIdList(options.keys, "keys");
+    return this.mutate<ImportedAccount>("import_account_from_mnemonic_backup", {
+      args: compact({ ...options }),
+    });
+  }
+
+  /** Replace an account from a mnemonic backup while preserving requested algorithms. */
+  override replaceAccountFromMnemonicBackup(
+    options: BackupAccountOptions,
+  ): Promise<ImportedAccount> {
+    validateKeyIdList(options.keys, "keys");
+    return this.mutate<ImportedAccount>("replace_account_from_mnemonic_backup", {
+      args: compact({ ...options }),
+    });
+  }
+
+  /** Recover an account under a new passphrase with optional additional registry algorithms. */
+  override replacePassphrase(options: ReplacePassphraseOptions): Promise<string> {
+    validateKeyIdList(options.keys, "keys");
+    return this.mutate<string>("replace_passphrase", {
+      args: compact({ ...options }),
+    });
+  }
+
+  // ── Crypto-agile key registry and encrypted account transfer ────────────────
+
+  /** List the algorithm identifiers supported by the native Rust key registry. */
+  getSupportedKeyIds(): Promise<KeyId[]> {
+    return this.invoke<KeyId[]>("supported_key_ids");
+  }
+
+  /** List an account's key registry metadata and public keys; private keys are never returned. */
+  listAccountKeys(id: string): Promise<KeyInfo[]> {
+    validateRequiredIdentifier(id, "id");
+    return this.invoke<KeyInfo[]>("list_account_keys", compact({ id }));
+  }
+
+  /** Check whether an account contains a particular registered key. */
+  hasAccountKey(id: string, keyId: KeyId): Promise<boolean> {
+    validateRequiredIdentifier(id, "id");
+    validateRequiredIdentifier(keyId, "keyId");
+    return this.invoke<boolean>("has_account_key", compact({ id, keyId }));
+  }
+
+  /** Check whether an account contains the requested set of registered keys. */
+  hasAccountKeys(id: string, keyIds: KeyId[]): Promise<boolean> {
+    validateRequiredIdentifier(id, "id");
+    validateKeyIdList(keyIds, "keyIds");
+    return this.invoke<boolean>("has_account_keys", compact({ id, keyIds }));
+  }
+
+  /**
+   * Add algorithms to an existing account using its mnemonic and passphrase as proofs.
+   * Keep both secrets short-lived and never log or persist them in the webview.
+   */
+  addAccountKeys(options: AddAccountKeysOptions): Promise<KeyId[]> {
+    validateRequiredIdentifier(options.id, "id");
+    if (!Array.isArray(options.keyIds) || options.keyIds.length === 0) {
+      throw new TypeError("keyIds must contain at least one algorithm identifier.");
+    }
+    validateKeyIdList(options.keyIds, "keyIds");
+    return this.mutate<KeyId[]>("add_account_keys", {
+      args: compact({ ...options }),
+    });
+  }
+
+  /**
+   * Export an encrypted MJKKEY account container.
+   * The native client locks and persists the source account before returning the bytes.
+   */
+  exportAccountMJKKEY(id: string): Promise<MJKKEYBytes> {
+    validateRequiredIdentifier(id, "id");
+    return this.mutate<MJKKEYBytes>("export_account_mjkkey", compact({ id }));
+  }
+
+  /**
+   * Import an encrypted MJKKEY account container.
+   * The restored account remains locked; the native client validates and decrypts the container.
+   */
+  importAccountMJKKEY(
+    input: Uint8Array | readonly number[],
+    meta?: MajikContactMeta,
+  ): Promise<ImportedAccount> {
+    const bytes = normalizeMJKKEYInput(input);
+    return this.mutate<ImportedAccount>("import_account_mjkkey", {
+      args: compact({ input: bytes, meta }),
+    });
   }
 
 /** Invoke the native get_user_app_preferences operation. */

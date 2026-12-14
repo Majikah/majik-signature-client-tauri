@@ -5,12 +5,65 @@
  */
 
 import type {
+  BackupAccountOptions as BaseBackupAccountOptions,
+  CreateAccountOptions as BaseCreateAccountOptions,
+  CreatedAccount,
   MajikContactMeta,
   MajikKeyJson,
+  ReplacePassphraseOptions as BaseReplacePassphraseOptions,
   SerializedMajikContact,
 } from "@majikah/majik-key-client-tauri";
 
-export type { MajikContactMeta, MajikKeyJson, SerializedMajikContact };
+export type { CreatedAccount, MajikContactMeta, MajikKeyJson, SerializedMajikContact };
+
+/** Canonical, namespaced algorithm identifier (for example, `pq:ml-dsa-87`). */
+export type KeyId = string;
+
+/** Account creation options with optional additional crypto-agile algorithms. */
+export interface CreateAccountOptions extends BaseCreateAccountOptions {
+  /** Additional registry algorithms; the mandatory core account keys are always included. */
+  keys?: KeyId[];
+}
+
+/** Mnemonic-backup import/replacement options with optional additional algorithms. */
+export interface BackupAccountOptions extends BaseBackupAccountOptions {
+  /** Additional registry algorithms; existing supported algorithms are preserved. */
+  keys?: KeyId[];
+}
+
+/** Passphrase-replacement options with optional additional algorithms. */
+export interface ReplacePassphraseOptions extends BaseReplacePassphraseOptions {
+  /** Additional registry algorithms; existing supported algorithms are preserved. */
+  keys?: KeyId[];
+}
+
+/** Public, non-secret metadata returned by the native key registry. */
+export interface KeyInfo {
+  id: KeyId;
+  family: "classic" | "pq" | "web3";
+  purpose: "kem" | "key-agreement" | "signature" | "wallet";
+  kind: "stored" | "derived";
+  status: "stable" | "experimental" | "reserved" | "unsupported";
+  /** May be absent when a derived view cannot expose its public key while locked. */
+  publicKeyBase64?: string;
+}
+
+/** Inputs required to add registered algorithms to an existing account. */
+export interface AddAccountKeysOptions {
+  id: string;
+  keyIds: KeyId[];
+  mnemonic: string;
+  passphrase: string;
+}
+
+/** The non-secret identity returned after importing an encrypted account container. */
+export interface ImportedAccount {
+  id: string;
+  fingerprint: string;
+}
+
+/** MJKKEY is transferred over the Tauri JSON bridge as encrypted byte values. */
+export type MJKKEYBytes = number[];
 
 /** Public TypeScript wire shape for Json in the signature-client facade. */
 export type Json = { [key: string]: unknown };
