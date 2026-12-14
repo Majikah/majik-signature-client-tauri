@@ -6,7 +6,8 @@ This policy covers the TypeScript package @majikah/majik-signature-client-tauri.
 
 | Version | Status |
 | --- | --- |
-| 2.2.x | Current supported release line; use the latest patch |
+| 2.3.x | Current supported release line; use the latest patch |
+| 2.2.x | Supported for compatibility; upgrade to 2.3.x |
 | 1.6.x | Earlier release line |
 | Earlier versions | Upgrade to the latest supported release |
 
@@ -38,14 +39,16 @@ Client-side validation is not a security boundary. A modified webview, custom tr
 - Native paths are interpreted by the Rust plugin with the host process's filesystem permissions. This facade does not sandbox, canonicalize or authorize a path.
 - The host application must restrict Tauri capabilities to trusted webviews and grant only the minimum plugin commands required. The plugin's default permission set enables the full command surface.
 - The plugin does not provide confidentiality. Signing and verification do not encrypt file content.
-- MJKSMAP streaming verification requires trusted signer material from an account, contact or address; the streaming API does not accept self-reported envelope keys as its trust source.
+- V2 single-file streaming verification reports whether signer keys came from the caller or the envelope. Embedded keys remain self-asserted and do not establish signer identity.
+- V2 single-file streaming verification uses algorithm-indexed signer keys from an account, contact or explicit expected-signer descriptor; wallet-address targets remain available only through explicit V1 compatibility.
+- Native-path MJKSMAP streaming remains a V1 compatibility workflow in plugin 2.3.0 and requires trusted signer material. It must not be labelled as V2 evidence.
 - Progress events are advisory UI metadata, not proof that a file operation completed successfully. Always use the returned command result and handle errors.
 - This package does not independently retain signing keys or plaintext documents. The native Rust client is responsible for key and storage handling.
 - No independent third-party security audit or certification is claimed.
 
 ## Client-side preflight limits
 
-The facade mirrors the current Rust plugin 2.2.0 input bounds for fast rejection:
+The facade mirrors the current Rust plugin 2.3.0 input bounds for fast rejection:
 
 | Input | Limit |
 | --- | --- |
