@@ -631,6 +631,16 @@ export interface StreamingDetachedRevisionArgs extends Omit<StreamingDetachedSig
   priorFilePath: string;
 }
 
+/** Append an embedded V2 revision using a native path to the previous V2-signed file. */
+export interface StreamingEmbeddedRevisionV2Args extends Omit<StreamingEmbeddedSignArgs, "protocolVersion"> {
+  priorFilePath: string;
+}
+
+/** Append a detached V2 revision using a prior source path and a detached V2 MJKSIG envelope. */
+export interface StreamingDetachedRevisionV2Args extends Omit<StreamingDetachedSignArgs, "protocolVersion"> {
+  priorFilePath: string;
+}
+
 /** Verify an embedded signature without loading the whole source into webview memory. */
 export interface StreamingVerifyArgs {
   operationId: string;
@@ -818,6 +828,67 @@ export interface StreamingBatchSignResult {
   map?: StreamingBatchOutput;
   signatures: Array<{ manifestPath: string; output: StreamingBatchOutput }>;
   failures: Failure[];
+}
+
+/** V2 detached native batch signing options. */
+export interface StreamingBatchSignV2Options {
+  mode?: "map" | "separate";
+  continueOnError?: boolean;
+  algorithms?: KeyId[];
+  hashAlgorithm?: string;
+  contentType?: string;
+  timestamp?: string;
+  validUntil?: string;
+  policy?: StreamingEnvelopePolicyOptionsV2;
+  expectedSigners?: StreamingSignerRefV2[];
+  message?: string;
+  mimeType?: string;
+  forceFallback?: boolean;
+}
+
+/** Native V2 batch signing request. Source documents are opened and streamed by Rust. */
+export interface StreamingBatchSignV2Args {
+  operationId: string;
+  inputs: StreamingBatchPathInput[];
+  options?: StreamingBatchSignV2Options;
+  ctx?: Ctx;
+  streaming?: BatchStreamingFileOptions;
+  mapOutputPath?: string;
+  outputDir?: string;
+  overwrite?: boolean;
+}
+
+/** Trust, time, format and algorithm policy for V2 native-path MJKSMAP verification. */
+export interface StreamingBatchVerifyV2Options {
+  expectedSigners?: StreamingSignerRefV2[];
+  /** Embedded public keys are self-asserted; opt in only when this trust model is acceptable. */
+  allowEmbeddedSigners?: boolean;
+  expectedSignerId?: string;
+  now?: string;
+  requireAllPresent?: boolean;
+  /** Used only when an input has no explicit MIME override. */
+  mimeType?: string;
+  forceFallback?: boolean;
+  /** Exact algorithm set required on each selected signer record. */
+  requiredAlgorithms?: KeyId[];
+}
+
+/** Native V2 MJKSMAP verification request; supply trusted signers or explicitly allow embedded keys. */
+export interface StreamingBatchVerifyV2Args {
+  operationId: string;
+  mapPath: string;
+  inputs: StreamingBatchPathInput[];
+  v2?: StreamingBatchVerifyV2Options;
+  ctx?: Ctx;
+  streaming?: BatchStreamingFileOptions;
+}
+
+/** V2 native-path MJKSMAP result with the trust-model signal returned by Rust. */
+export interface MapVerifyV2 extends Json {
+  results: Json[];
+  summary: Json;
+  missingFromBatch: string[];
+  trustedKeys: boolean;
 }
 
 /**

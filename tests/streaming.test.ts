@@ -296,6 +296,89 @@ describe("native-path streaming facade", () => {
     await client.dispose();
   });
 
+  it("maps V2 native-path revisions and MJKSMAP batch operations to explicit V2 commands", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const priorEnvelope = { path: "/data/prior.mjksig" };
+    const embeddedRevision = {
+      operationId: "prior-embedded-v2",
+      inputPath: "/data/current.pdf",
+      outputPath: "/data/current.signed.pdf",
+      priorFilePath: "/data/prior.signed.pdf",
+      v2: { algorithms: ["classic:ed25519", "pq:ml-dsa-87"] },
+    };
+    const detachedRevision = {
+      operationId: "prior-detached-v2",
+      inputPath: "/data/current.pdf",
+      outputPath: "/data/current.mjksig",
+      priorFilePath: "/data/prior.pdf",
+      v2: {
+        existingEnvelope: priorEnvelope,
+        expectedSigners: [{ accountId: "local-issuer" }],
+      },
+    };
+    const inputs = [{ manifestPath: "contract.pdf", sourcePath: "/data/contract.pdf" }];
+    const batchSign = {
+      operationId: "batch-sign-v2",
+      inputs,
+      mapOutputPath: "/data/contracts-v2.mjksmap",
+      options: {
+        algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
+        hashAlgorithm: "hash:sha-512",
+      },
+    };
+    const batchVerify = {
+      operationId: "batch-verify-v2",
+      mapPath: "/data/contracts-v2.mjksmap",
+      inputs,
+      v2: {
+        expectedSigners: [{ accountId: "trusted-account" }],
+        allowEmbeddedSigners: false,
+        requiredAlgorithms: ["classic:ed25519", "pq:ml-dsa-87"],
+      },
+    };
+
+    await client.signFileEmbeddedStreamWithPriorV2(embeddedRevision);
+    await client.signFileDetachedStreamWithPriorV2(detachedRevision);
+    await client.signBatchDetachedPathsStreamV2(batchSign);
+    await client.verifyV2MjksMapPathsStream(batchVerify);
+
+    expect(transport.calls.filter((call) => call.command !== "open_session")).toEqual([
+      { command: "sign_file_embedded_stream_with_prior_v2", args: { args: embeddedRevision } },
+      { command: "sign_file_detached_stream_with_prior_v2", args: { args: detachedRevision } },
+      { command: "sign_batch_detached_paths_stream_v2", args: { args: batchSign } },
+      { command: "verify_v2_mjks_map_paths_stream", args: { args: batchVerify } },
+    ]);
+    await client.dispose();
+  });
+
+  it("preflights V2 batch trust and exact algorithm policy inputs before IPC", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const callsAfterOpen = transport.calls.length;
+    const base = {
+      operationId: "v2-trust-check",
+      mapPath: "/data/map.mjksmap",
+      inputs: [{ manifestPath: "file.pdf", sourcePath: "/data/file.pdf" }],
+    };
+
+    expect(() => client.verifyV2MjksMapPathsStream({
+      ...base,
+      v2: {},
+    })).toThrow(/requires trusted expectedSigners/i);
+
+    expect(() => client.verifyV2MjksMapPathsStream({
+      ...base,
+      v2: {
+        allowEmbeddedSigners: true,
+        requiredAlgorithms: ["classic:ed25519", "classic:ed25519"],
+      },
+    })).toThrow(/duplicates/i);
+
+    expect(transport.calls).toHaveLength(callsAfterOpen);
+    await client.dispose();
+  });
+
   it("rejects malicious and excessive native streaming input before IPC", async () => {
     const transport = new FakeTransport();
     const client = await MajikSignatureClientTauri.open({ transport });

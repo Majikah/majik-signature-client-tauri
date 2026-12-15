@@ -28,8 +28,13 @@ import type {
   BatchStreamingFileOptions,
   StreamingBatchSignArgs,
   StreamingBatchSignResult,
+  StreamingBatchSignV2Args,
   StreamingBatchVerifyArgs,
+  StreamingBatchVerifyV2Args,
   StreamingBatchPathInput,
+  MapVerifyV2,
+  StreamingEmbeddedRevisionV2Args,
+  StreamingDetachedRevisionV2Args,
   BatchSignOutcome,
   BytesOutput,
   Cosign,
@@ -436,6 +441,51 @@ function validateStreamingSignArgs(
   }
   if (args.options && "existingEnvelope" in args.options && args.options.existingEnvelope) {
     validateFileInputMetadata(args.options.existingEnvelope, "existingEnvelope");
+  }
+}
+
+function validateStreamingBatchV2SignOptions(
+  options?: StreamingBatchSignV2Args["options"],
+): void {
+  if (!options) return;
+  validateStreamingV2SignOptions(options);
+  if (options.contentType !== undefined) validateBoundedText(options.contentType, "options.contentType", 1_024);
+  if (options.timestamp !== undefined) validateBoundedText(options.timestamp, "options.timestamp", 128);
+  if (options.validUntil !== undefined) validateBoundedText(options.validUntil, "options.validUntil", 128);
+  if (options.message !== undefined) validateBoundedText(options.message, "options.message", 4_096);
+  if (options.mimeType !== undefined) validateBoundedText(options.mimeType, "options.mimeType", 1_024);
+  if (options.forceFallback !== undefined && typeof options.forceFallback !== "boolean") {
+    throw new TypeError("options.forceFallback must be a boolean.");
+  }
+  if (options.continueOnError !== undefined && typeof options.continueOnError !== "boolean") {
+    throw new TypeError("options.continueOnError must be a boolean.");
+  }
+}
+
+function validateStreamingBatchV2VerifyOptions(
+  options?: StreamingBatchVerifyV2Args["v2"],
+): void {
+  if (!options) {
+    throw new TypeError("V2 MJKSMAP verification requires expectedSigners or allowEmbeddedSigners: true.");
+  }
+  validateStreamingSignerRefs(options.expectedSigners, "v2.expectedSigners");
+  if (options.expectedSignerId !== undefined) {
+    validateBoundedText(options.expectedSignerId, "v2.expectedSignerId", 256);
+  }
+  if (options.now !== undefined) validateBoundedText(options.now, "v2.now", 128);
+  if (options.mimeType !== undefined) validateBoundedText(options.mimeType, "v2.mimeType", 1_024);
+  for (const [value, field] of [
+    [options.allowEmbeddedSigners, "v2.allowEmbeddedSigners"],
+    [options.requireAllPresent, "v2.requireAllPresent"],
+    [options.forceFallback, "v2.forceFallback"],
+  ] as const) {
+    if (value !== undefined && typeof value !== "boolean") {
+      throw new TypeError(field + " must be a boolean.");
+    }
+  }
+  validateKeyIdList(options.requiredAlgorithms, "v2.requiredAlgorithms");
+  if ((options.expectedSigners?.length ?? 0) === 0 && options.allowEmbeddedSigners !== true) {
+    throw new TypeError("V2 MJKSMAP verification requires trusted expectedSigners unless allowEmbeddedSigners is explicitly true.");
   }
 }
 
@@ -1237,6 +1287,40 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     );
   }
 
+  /** Stream-sign an embedded V2 revision using the prior signed file's native path. */
+  signFileEmbeddedStreamWithPriorV2(
+    args: StreamingEmbeddedRevisionV2Args,
+  ): Promise<StreamingSignResult> {
+    validateStreamingSignArgs(args, args.priorFilePath);
+    return this.invoke<StreamingSignResult>(
+      "sign_file_embedded_stream_with_prior_v2",
+      compact({ args }),
+    );
+  }
+
+  /** Stream-sign a detached V2 revision using its prior source path and V2 MJKSIG sidecar. */
+  signFileDetachedStreamWithPriorV2(
+    args: StreamingDetachedRevisionV2Args,
+  ): Promise<StreamingSignResult> {
+    validateStreamingSignArgs(args, args.priorFilePath);
+    if (!args.v2?.existingEnvelope) {
+      throw new TypeError("V2 detached prior-path revision requires v2.existingEnvelope.");
+    }
+    if (args.options && args.options.expectedSigners?.length) {
+      throw new TypeError("V2 signer references must be supplied through v2.expectedSigners.");
+    }
+    if (args.options?.existingEnvelope || args.options?.tsa) {
+      throw new TypeError("V2 detached prior-path options must use v2.existingEnvelope; legacy envelope and TSA options are not accepted.");
+    }
+    if (args.v2.tsa || args.v2.trustedTsaSigner) {
+      throw new TypeError("The V2 prior-path revision API does not accept TSA attachment options.");
+    }
+    return this.invoke<StreamingSignResult>(
+      "sign_file_detached_stream_with_prior_v2",
+      compact({ args }),
+    );
+  }
+
   /** Verify an embedded signature directly from a native file path. */
 /** Invoke the native verify_file_embedded_stream operation. */
   verifyFileEmbeddedStream(args: StreamingVerifyArgs): Promise<StreamingVerifyResult> {
@@ -1321,6 +1405,55 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     validateVerificationTarget(args.target, true);
     return this.invoke<MapVerify>(
       "verify_mjks_map_paths_stream",
+      compact({ args }),
+    );
+  }
+
+  /**
+   * Sign native paths into a V2 MJKSMAP or V2 detached sidecars.
+   * Supports crypto-agile algorithms, signer policies and format fallback.
+   */
+  signBatchDetachedPathsStreamV2(
+    args: StreamingBatchSignV2Args,
+  ): Promise<StreamingBatchSignResult> {
+    validateOperationId(args.operationId);
+    validateStreamingBatchInputs(args.inputs);
+    validateBatchStreamingOptions(args.streaming);
+    validateStreamingBatchV2SignOptions(args.options);
+    if (args.ctx?.accountId !== undefined) validateBoundedText(args.ctx.accountId, "accountId", 256);
+
+    switch (args.options?.mode ?? "map") {
+      case "map":
+        validateNativePath(args.mapOutputPath ?? "", "mapOutputPath");
+        break;
+      case "separate":
+        validateNativePath(args.outputDir ?? "", "outputDir");
+        break;
+      default:
+        throw new TypeError("options.mode must be 'map' or 'separate'.");
+    }
+
+    return this.invoke<StreamingBatchSignResult>(
+      "sign_batch_detached_paths_stream_v2",
+      compact({ args }),
+    );
+  }
+
+  /**
+   * Verify native files against a V2 MJKSMAP. Use independent algorithm-indexed keys
+   * whenever signer identity must be established; embedded-key verification is opt-in.
+   */
+  verifyV2MjksMapPathsStream(
+    args: StreamingBatchVerifyV2Args,
+  ): Promise<MapVerifyV2> {
+    validateOperationId(args.operationId);
+    validateNativePath(args.mapPath, "mapPath");
+    validateStreamingBatchInputs(args.inputs);
+    validateBatchStreamingOptions(args.streaming);
+    validateStreamingBatchV2VerifyOptions(args.v2);
+    if (args.ctx?.accountId !== undefined) validateBoundedText(args.ctx.accountId, "accountId", 256);
+    return this.invoke<MapVerifyV2>(
+      "verify_v2_mjks_map_paths_stream",
       compact({ args }),
     );
   }
