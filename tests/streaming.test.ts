@@ -109,6 +109,78 @@ describe("native-path streaming facade", () => {
     await client.dispose();
   });
 
+  it("forwards V2-default signing and version-aware trusted verification options", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+
+    const signArgs = {
+      operationId: "v2-embedded",
+      inputPath: "/tmp/source.pdf",
+      outputPath: "/tmp/signed.pdf",
+      v2: {
+        algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
+        hashAlgorithm: "hash:sha-512",
+        expectedSigners: [{ accountId: "local-issuer" }],
+        policy: {
+          signers: { mode: "open" as const },
+          algorithms: { mode: "issuer" as const },
+        },
+      },
+    };
+    const verifyArgs = {
+      operationId: "v2-verify",
+      inputPath: "/tmp/signed.pdf",
+      target: { accountId: "trusted-account" },
+      v2: {
+        expectedSigners: [{ contactId: "trusted-reviewer" }],
+        allowEmbeddedSigners: false,
+        expectedSignerId: "signer-fingerprint",
+      },
+    };
+
+    await client.signFileEmbeddedStream(signArgs);
+    await client.verifyFileEmbeddedStream(verifyArgs);
+
+    expect(transport.calls.filter((call) => call.command !== "open_session")).toEqual([
+      { command: "sign_file_embedded_stream", args: { args: signArgs } },
+      { command: "verify_file_embedded_stream", args: { args: verifyArgs } },
+    ]);
+    await client.dispose();
+  });
+
+  it("requires explicit V1 selection for address-target streaming verification", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const callsAfterOpen = transport.calls.length;
+
+    expect(() => client.verifyFileEmbeddedStream({
+      operationId: "address-v2",
+      inputPath: "/tmp/signed.pdf",
+      target: { address: "wallet-address" },
+    })).toThrow(/V2 streaming verification uses algorithm-indexed signer keys/i);
+
+    await client.verifyFileEmbeddedStream({
+      operationId: "address-v1",
+      inputPath: "/tmp/signed.pdf",
+      protocolVersion: 1,
+      target: { address: "wallet-address" },
+    });
+
+    expect(transport.calls).toHaveLength(callsAfterOpen + 1);
+    expect(transport.calls.at(-1)).toEqual({
+      command: "verify_file_embedded_stream",
+      args: {
+        args: {
+          operationId: "address-v1",
+          inputPath: "/tmp/signed.pdf",
+          protocolVersion: 1,
+          target: { address: "wallet-address" },
+        },
+      },
+    });
+    await client.dispose();
+  });
+
   it("exposes native system profile and adaptive streaming recommendations", async () => {
     const transport = new FakeTransport();
     const client = await MajikSignatureClientTauri.open({ transport });

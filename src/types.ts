@@ -454,9 +454,132 @@ export interface RecommendedStreamingConfig {
   profile: "highPerformance" | "balanced" | "lowMemory";
 }
 
+
+/** Algorithm-indexed public key used by V2 signature evidence. */
+export interface StreamingSignerKeyEntryV2 {
+  id: KeyId;
+  /** Base64-encoded public key bytes for the registered signature algorithm. */
+  publicKey: string;
+}
+
+/** Independently trusted or policy-allowlisted signer for V2 operations. */
+export interface ExpectedSignerV2 {
+  signerId: string;
+  keys: StreamingSignerKeyEntryV2[];
+}
+
+/** Signer admission rule for a V2 file envelope. */
+export type StreamingEnvelopeSignerRuleV2 =
+  | { mode: "open" }
+  | { mode: "allowlist"; allowedSigners: ExpectedSignerV2[] };
+
+/** Signature-algorithm admission rule for a V2 file envelope. */
+export type StreamingEnvelopeAlgorithmRuleV2 =
+  | { mode: "issuer" }
+  | { mode: "open" }
+  | { mode: "allowlist"; allowedAlgorithms: KeyId[] };
+
+/** Issuer-authenticated policy applied to a V2 file envelope. */
+export interface StreamingEnvelopePolicyOptionsV2 {
+  signers: StreamingEnvelopeSignerRuleV2;
+  algorithms: StreamingEnvelopeAlgorithmRuleV2;
+}
+
+/** Exact next revision supplied by an application workflow for V2 streaming signing. */
+export interface StreamingFileVersionV2Input {
+  version: number;
+  timestamp: string;
+  contentHash: { alg: string; hash: string };
+  previousVersionHash?: { alg: string; hash: string };
+  createdBy?: string;
+  message?: string;
+}
+
+/** V2 signer reference accepted over native-path streaming IPC. */
+export type StreamingSignerRefV2 =
+  | { contactId: string }
+  | { accountId: string }
+  | ExpectedSignerV2;
+
+/** Algorithm-agile V2 signing options for native-path streaming. */
+export interface StreamingSignV2Options {
+  /** Registered signature algorithm identifiers; omission uses Ed25519 + ML-DSA-87. */
+  algorithms?: KeyId[];
+  /** Existing detached V2 MJKSIG envelope to extend; native validation applies a 16 MiB ceiling. */
+  existingEnvelope?: FileInput;
+  /** Namespaced hash identifier such as `hash:sha-512`. */
+  hashAlgorithm?: string;
+  /** Optional V2 policy to establish for a new envelope. */
+  policy?: StreamingEnvelopePolicyOptionsV2;
+  /** Existing local contacts/accounts or independent public-key descriptors. */
+  expectedSigners?: StreamingSignerRefV2[];
+  /** Exact next V2 file-version entry supplied by an application workflow. */
+  fileVersion?: StreamingFileVersionV2Input;
+  /** V2 TSA token to attach during detached signing. */
+  tsa?: MajikTimestamp;
+  /** Independently trusted TSA public-key descriptor. */
+  trustedTsaSigner?: ExpectedSignerV2;
+  /** Force the generic universal-trailer format handler. */
+  forceFallback?: boolean;
+}
+
+/** V2 signer-trust and format options for native-path streaming verification. */
+export interface StreamingVerifyV2Options {
+  expectedSigners?: StreamingSignerRefV2[];
+  /** Permit embedded keys for co-signers not included in expectedSigners. */
+  allowEmbeddedSigners?: boolean;
+  /** Require this signer to be present and valid in the aggregate result. */
+  expectedSignerId?: string;
+  mimeType?: string;
+  forceFallback?: boolean;
+}
+
+/** Native Rust V2 verification record nested inside each streaming file-signer result. */
+export interface StreamingVerificationResultV2 extends Json {
+  valid: boolean;
+  signerId?: string | null;
+  contentHash?: { alg: string; hash: string } | null;
+  algorithms?: KeyId[] | null;
+  timestamp: string;
+  contentType?: string | null;
+  expired?: boolean | null;
+  reason?: string | null;
+}
+
+/** Per-signer result from the native Rust V2 file-streaming verifier. */
+export interface StreamingFileSignatureVerificationV2 {
+  verification: StreamingVerificationResultV2;
+  keySource: "caller" | "embedded";
+  handler: string;
+  commitmentOnly?: boolean;
+  revisionVersion?: number;
+}
+
+/** Aggregate V2 file verification including envelope and integrity status. */
+export interface StreamingFileVerificationV2 {
+  valid: boolean;
+  results: StreamingFileSignatureVerificationV2[];
+  envelope?: Json;
+  handler?: string;
+  mimeType?: string;
+  policyIntegrity: { valid: boolean; reason?: string; [key: string]: unknown };
+  versionChainIntegrity: { valid: boolean; reason?: string };
+  sealIntegrity: { valid: boolean; reason?: string; [key: string]: unknown };
+  revisionAware: boolean;
+  fileContentValid: boolean;
+  reason?: string;
+}
+
+/** V1 or V2 native-path streaming verification result, tagged by protocolVersion. */
+export type StreamingVerifyResult =
+  | (VerifyResult & { protocolVersion: 1 })
+  | (StreamingFileVerificationV2 & { protocolVersion: 2 });
+
 /** Common result for embedded and detached streaming signing. */
 export interface StreamingSignResult {
-  signature: MajikSignatureJSON;
+  /** Complete V1 or V2 signature record returned by the native client. */
+  signature: Json;
+  protocolVersion: 1 | 2;
   output: {
     path: string;
     sizeBytes: number;
@@ -471,6 +594,10 @@ export interface StreamingEmbeddedSignArgs {
   operationId: string;
   inputPath: string;
   outputPath: string;
+  /** Omit or use 2 for V2 (default); use 1 only for legacy evidence. */
+  protocolVersion?: 1 | 2;
+  /** Algorithm-agile options used for V2 signing. */
+  v2?: StreamingSignV2Options;
   options?: Omit<SignFileOptions, "priorSignedFile">;
   ctx?: Ctx;
   streaming?: StreamingFileOptions;
@@ -482,6 +609,10 @@ export interface StreamingDetachedSignArgs {
   operationId: string;
   inputPath: string;
   outputPath: string;
+  /** Omit or use 2 for V2 (default); use 1 only for legacy evidence. */
+  protocolVersion?: 1 | 2;
+  /** Algorithm-agile options used for V2 detached signing, including optional TSA attachment. */
+  v2?: StreamingSignV2Options;
   options?: SignDetachedOptions;
   ctx?: Ctx;
   streaming?: StreamingFileOptions;
@@ -489,12 +620,14 @@ export interface StreamingDetachedSignArgs {
 }
 
 /** Append an embedded revision using a native path to the previous signed file. */
-export interface StreamingEmbeddedRevisionArgs extends StreamingEmbeddedSignArgs {
+export interface StreamingEmbeddedRevisionArgs extends Omit<StreamingEmbeddedSignArgs, "protocolVersion" | "v2"> {
+  /** Prior-path revision streaming is a V1 compatibility workflow in plugin 2.3.0. */
   priorFilePath: string;
 }
 
 /** Append a detached revision using a native path to the previous signed file. */
-export interface StreamingDetachedRevisionArgs extends StreamingDetachedSignArgs {
+export interface StreamingDetachedRevisionArgs extends Omit<StreamingDetachedSignArgs, "protocolVersion" | "v2"> {
+  /** Prior-path revision streaming is a V1 compatibility workflow in plugin 2.3.0. */
   priorFilePath: string;
 }
 
@@ -502,6 +635,10 @@ export interface StreamingDetachedRevisionArgs extends StreamingDetachedSignArgs
 export interface StreamingVerifyArgs {
   operationId: string;
   inputPath: string;
+  /** Omit or use 2 for version-aware V2 verification; use 1 for legacy V1 only. */
+  protocolVersion?: 1 | 2;
+  /** Additional signer-trust and format options for V2 verification. */
+  v2?: StreamingVerifyV2Options;
   target?: VerifyTarget;
   source?: HistorySource;
   streaming?: StreamingFileOptions;

@@ -123,6 +123,18 @@ to request cancellation, and `onStreamProgress()` to observe progress. A progres
 `operationId`, `bytesProcessed`, and nullable `totalBytes`; it is delivered on the dedicated
 `majik-signature-client:stream-progress` channel to avoid unnecessary read-model refreshes.
 
+### Protocol version and V2 options (2.3.0)
+
+Native-path embedded and detached single-file streaming now defaults to signature protocol V2, matching `majik-signature-client 2.3.0`. Each `StreamingSignResult` carries `protocolVersion` and the full V1 or V2 signature JSON record.
+
+- Omit `protocolVersion` or set it to `2` for V2 signing and version-aware V2 verification.
+- Set `protocolVersion: 1` to explicitly use legacy V1 signing or verification.
+- V2 signing options belong under `v2`: `algorithms`, `hashAlgorithm`, `policy`, `expectedSigners`, `fileVersion`, `existingEnvelope`, and, for detached signing, `tsa` / `trustedTsaSigner`.
+- V2 verification accepts algorithm-indexed signer references under `v2.expectedSigners`. Its result preserves per-signer `keySource`, policy integrity, revision-chain integrity, seal integrity, and whether the current file matches the latest recorded content.
+- Embedded keys are self-asserted, not identity proof. Supply a trusted `target.accountId`, `target.contactId`, or `v2.expectedSigners` for identity-sensitive verification. Address-based verification is available only through explicit V1 compatibility.
+- The prior-path revision commands remain V1 compatibility operations in plugin 2.3.0. Native-path MJKSMAP batch streaming also remains V1; the Rust client's reader-based V2 batch API is not a format-aware native-path batch equivalent.
+
+
 Streaming options accept a preferred `chunkSize` between 64 KiB and 64 MiB. Omit it or set it to `null` to use the native system recommendation. Allocation failures automatically retry with the system recommendation and progressively smaller sizes; set `strictChunkSize: true` to disable fallback. The automatic recommendation is capped at 64 MiB, while 64 MiB is the maximum explicit override. Signing writes atomically to `outputPath`; `overwrite` defaults to `false`. The detached envelope input remains separately bounded by Rust.
 
 Use `getSystemProfile()` and `getRecommendedStreamingConfig()` to inspect the native resource profile and current recommendation. Streaming commands resolve their own recommendation at operation start, so callers do not need to query it before every operation. Progress updates include the effective chunk size, attempt number and whether adaptive fallback is active.
