@@ -1309,8 +1309,8 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     if (args.options && args.options.expectedSigners?.length) {
       throw new TypeError("V2 signer references must be supplied through v2.expectedSigners.");
     }
-    if (args.options?.existingEnvelope || args.options?.priorFile || args.options?.tsa) {
-      throw new TypeError("V2 detached prior-path options must use v2.existingEnvelope; legacy envelope, prior-file and TSA options are not accepted.");
+    if (args.options?.existingEnvelope || args.options?.tsa) {
+      throw new TypeError("V2 detached prior-path options must use v2.existingEnvelope; legacy envelope and TSA options are not accepted.");
     }
     if (args.v2.tsa || args.v2.trustedTsaSigner) {
       throw new TypeError("The V2 prior-path revision API does not accept TSA attachment options.");
