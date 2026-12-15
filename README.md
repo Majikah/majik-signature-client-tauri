@@ -72,9 +72,11 @@ encrypted account container; it is not a plaintext private-key export.
 
 ## Native plugin compatibility
 
-This facade release requires `tauri-plugin-majik-signature-client` **2.2.0 or later**.
-The crypto-agile registry and MJKKEY methods invoke commands introduced in native plugin 2.2.0;
-an older native plugin will report those commands as unavailable.
+This facade release requires `tauri-plugin-majik-signature-client` **2.3.1 or later**.
+The V2 native-path prior-revision and MJKSMAP batch methods invoke commands introduced in
+native plugin 2.3.1. Earlier plugin releases do not register those commands and will report
+them as unavailable. The plugin in turn depends on the published
+`majik-signature-client 2.3.1` Rust crate.
 
 If your Tauri application uses a restrictive capability allowlist, grant the individual permissions
 needed by the operations your webview calls:
@@ -125,7 +127,7 @@ to request cancellation, and `onStreamProgress()` to observe progress. A progres
 
 ### Protocol version and V2 options (2.3.1)
 
-Native-path embedded and detached single-file streaming now defaults to signature protocol V2, matching `majik-signature-client 2.3.0`. Each `StreamingSignResult` carries `protocolVersion` and the full V1 or V2 signature JSON record.
+Native-path embedded and detached single-file streaming defaults to signature protocol V2. The V2 prior-path revision and native-path MJKSMAP batch methods are available with the aligned Rust client and native plugin 2.3.1. Each `StreamingSignResult` carries `protocolVersion` and the full V1 or V2 signature JSON record.
 
 - Omit `protocolVersion` or set it to `2` for V2 signing and version-aware V2 verification.
 - Set `protocolVersion: 1` to explicitly use legacy V1 signing or verification.
