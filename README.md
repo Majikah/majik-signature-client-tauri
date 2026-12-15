@@ -123,7 +123,7 @@ to request cancellation, and `onStreamProgress()` to observe progress. A progres
 `operationId`, `bytesProcessed`, and nullable `totalBytes`; it is delivered on the dedicated
 `majik-signature-client:stream-progress` channel to avoid unnecessary read-model refreshes.
 
-### Protocol version and V2 options (2.3.0)
+### Protocol version and V2 options (2.3.1)
 
 Native-path embedded and detached single-file streaming now defaults to signature protocol V2, matching `majik-signature-client 2.3.0`. Each `StreamingSignResult` carries `protocolVersion` and the full V1 or V2 signature JSON record.
 
@@ -132,7 +132,8 @@ Native-path embedded and detached single-file streaming now defaults to signatur
 - V2 signing options belong under `v2`: `algorithms`, `hashAlgorithm`, `policy`, `expectedSigners`, `fileVersion`, `existingEnvelope`, and, for detached signing, `tsa` / `trustedTsaSigner`.
 - V2 verification accepts algorithm-indexed signer references under `v2.expectedSigners`. Its result preserves per-signer `keySource`, policy integrity, revision-chain integrity, seal integrity, and whether the current file matches the latest recorded content.
 - Embedded keys are self-asserted, not identity proof. Supply a trusted `target.accountId`, `target.contactId`, or `v2.expectedSigners` for identity-sensitive verification. Address-based verification is available only through explicit V1 compatibility.
-- The prior-path revision commands remain V1 compatibility operations in plugin 2.3.0. Native-path MJKSMAP batch streaming also remains V1; the Rust client's reader-based V2 batch API is not a format-aware native-path batch equivalent.
+- The original `signFileEmbeddedStreamWithPrior`, `signFileDetachedStreamWithPrior`, `signBatchDetachedPathsStream` and `verifyMjksMapPathsStream` methods remain V1 compatibility workflows.
+- Use `signFileEmbeddedStreamWithPriorV2`, `signFileDetachedStreamWithPriorV2`, `signBatchDetachedPathsStreamV2` and `verifyV2MjksMapPathsStream` for V2 native-path operations.
 
 
 Streaming options accept a preferred `chunkSize` between 64 KiB and 64 MiB. Omit it or set it to `null` to use the native system recommendation. Allocation failures automatically retry with the system recommendation and progressively smaller sizes; set `strictChunkSize: true` to disable fallback. The automatic recommendation is capped at 64 MiB, while 64 MiB is the maximum explicit override. Signing writes atomically to `outputPath`; `overwrite` defaults to `false`. The detached envelope input remains separately bounded by Rust.
@@ -144,7 +145,7 @@ Subclass it for online features (`MajikSignatureClientDatabase`): `this.invoke()
 `npm ci` installs the published peer and development dependencies; `npm run typecheck`, `npm test` and `npm run build` validate the facade package.
 
 
-## Native-path streaming batches (1.6.0)
+## Native-path streaming batches (V1 and V2)
 
 Version 1.6.0 exposes the Rust client's detached batch signing and MJKSMAP streaming verification. Source file bytes stay on disk and do not cross webview IPC.
 
@@ -178,6 +179,34 @@ const verification = await majik.verifyMjksMapPathsStream({
 
 unsubscribe();
 ```
+
+### V2 native-path revisions and batches (2.3.1)
+
+The V2 APIs use distinct methods and IPC commands so existing V1 callers are not silently switched to another protocol. V2 batch verification accepts independently trusted account/contact/algorithm-indexed signer references. Embedded signer keys are self-asserted, so use `allowEmbeddedSigners: true` only when that trust model is acceptable.
+
+```ts
+await majik.signFileEmbeddedStreamWithPriorV2({
+  operationId: "revision-v2",
+  inputPath: "C:/contracts/revision-2.pdf",
+  outputPath: "C:/contracts/revision-2.signed.pdf",
+  priorFilePath: "C:/contracts/revision-1.signed.pdf",
+});
+
+const signed = await majik.signBatchDetachedPathsStreamV2({
+  operationId: "batch-sign-v2",
+  inputs: [{ manifestPath: "nda.pdf", sourcePath: "C:/contracts/nda.pdf" }],
+  mapOutputPath: "C:/output/nda.mjksmap",
+  options: { algorithms: ["classic:ed25519", "pq:ml-dsa-87"] },
+});
+const verified = await majik.verifyV2MjksMapPathsStream({
+  operationId: "batch-verify-v2",
+  mapPath: signed.map!.path,
+  inputs: [{ manifestPath: "nda.pdf", sourcePath: "C:/contracts/nda.pdf" }],
+  v2: { expectedSigners: [{ accountId: "trusted-account" }] },
+});
+```
+
+Detached V2 prior-path revisions require `v2.existingEnvelope` with the previous detached MJKSIG sidecar. The native Rust client currently does not attach TSA tokens during these prior-path revisions. V2 map verification supports `requiredAlgorithms` as an exact algorithm-set requirement, `mimeType` as a fallback only when an input has no explicit override, and `forceFallback` to select generic universal-trailer canonicalization.
 
 Separate output mode requires `outputDir` instead of `mapOutputPath` and writes unique numbered sidecars. Streaming MJKSMAP verification requires a trusted account, contact or address key; it does not use self-reported keys. Batch input is limited to 10,000 files, 4,096 UTF-16 code units per native or manifest path, 1,024 code units per MIME value, and 8 MiB of aggregate path/MIME metadata. The map file is limited to 64 MiB. Chunk sizes are 64 KiB–64 MiB. `maxBytesPerFile` is optional; omitting it does not impose an arbitrary total source-size cap.
 
