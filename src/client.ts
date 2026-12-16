@@ -151,6 +151,8 @@ import type {
   VerifyVersionedCommitmentArgs,
   VerifyVersionedDigestArgs,
   VersionedRecordVerificationResult,
+  VersionedCommitmentVerificationResult,
+  VersionedDigestVerificationResult,
   InspectV2FileArgs,
   VersionedV2FileInspection,
   SealV2FileArgs,
@@ -1899,9 +1901,9 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
   /** Verify the signed commitment only; this does not verify original content bytes. */
   verifyVersionedCommitment(
     args: VerifyVersionedCommitmentArgs,
-  ): Promise<VersionedRecordVerificationResult> {
+  ): Promise<VersionedCommitmentVerificationResult> {
     validateVersionedRecordVerificationArgs(args.signature, args.expectedSigner, args.now);
-    return this.invoke<VersionedRecordVerificationResult>(
+    return this.invoke<VersionedCommitmentVerificationResult>(
       "verify_versioned_commitment",
       compact({ args }),
     );
@@ -1910,7 +1912,7 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
   /** Verify a digest independently established by the caller against a signed commitment. */
   verifyVersionedDigest(
     args: VerifyVersionedDigestArgs,
-  ): Promise<VersionedRecordVerificationResult> {
+  ): Promise<VersionedDigestVerificationResult> {
     validateVersionedRecordVerificationArgs(args.signature, args.expectedSigner, args.now);
     if (typeof args.expectedDigest !== "string" &&
       (!args.expectedDigest || typeof args.expectedDigest !== "object" ||
@@ -1921,7 +1923,7 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     if (args.expectedSessionContextHash !== undefined) {
       validateBoundedText(args.expectedSessionContextHash, "expectedSessionContextHash", 256);
     }
-    return this.invoke<VersionedRecordVerificationResult>(
+    return this.invoke<VersionedDigestVerificationResult>(
       "verify_versioned_digest",
       compact({ args }),
     );
