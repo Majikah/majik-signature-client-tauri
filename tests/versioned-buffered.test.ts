@@ -534,4 +534,48 @@ describe("version-aware buffered signing facade", () => {
   });
 
 
+  it("routes buffered embedded V2 signing with a session-context digest through the lossless command", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const input = { path: "/tmp/session-bound.pdf" };
+    const output = { path: "/tmp/session-bound.signed.pdf" };
+    const options = {
+      algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
+      sessionContextHash: { alg: "hash:sha-512", hash: "ab".repeat(64) },
+      saveHistoryPayload: false,
+    };
+
+    await client.signFileVersioned({
+      input,
+      output,
+      options: { v2: options },
+    });
+
+    expect(transport.calls.at(-1)).toEqual({
+      command: "sign_file_versioned_with_session_context",
+      args: { args: { input, output, options } },
+    });
+    await client.dispose();
+  });
+
+  it("does not allow detached-only TSA attachment options on embedded V2 signing", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const initialCalls = transport.calls.length;
+
+    expect(() => client.signFileVersioned({
+      input: { path: "/tmp/embedded.pdf" },
+      options: {
+        v2: {
+          tsa: { version: 2 } as never,
+          trustedTsaSigner: { accountId: "tsa-account" },
+        },
+      },
+    })).toThrow(/TSA attachment is supported only for detached V2 signing/);
+    expect(transport.calls).toHaveLength(initialCalls);
+    await client.dispose();
+  });
+
+
+
 });
