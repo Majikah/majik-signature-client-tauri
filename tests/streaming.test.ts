@@ -25,7 +25,7 @@ class FakeTransport implements Transport {
       return {
         apiVersion: "2.3.2",
         contractVersion: "2.3.2",
-        commandCount: 197,
+        commandCount: 198,
         features: [
           "versioned-record-parse-verify",
           "v2-inspection-seal",
@@ -35,6 +35,7 @@ class FakeTransport implements Transport {
           "v2-tsa-sign-verify",
           "v2-detached-mjksmap",
           "v2-detached-tsa-attachment",
+          "v2-buffered-session-context",
         ],
       } as T;
     }
