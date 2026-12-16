@@ -1378,3 +1378,50 @@ export interface VersionedRecordVerificationResult {
   protocolVersion: 1 | 2;
   verification: Json & { valid: boolean; reason?: string };
 }
+
+/** Read-only inspection of a V2 file; structural fields do not establish signer identity. */
+export interface InspectV2FileArgs {
+  input: FileInput;
+  mimeType?: string;
+  forceFallback?: boolean;
+}
+
+/** Complete V2 inspection response, including separately reported seal integrity. */
+export interface VersionedV2FileInspection {
+  protocolVersion: 2;
+  envelope: Json | null;
+  envelopeInfo: Json | null;
+  allowlist: ExpectedSignerV2[] | null;
+  signatories: Json | null;
+  allSignatories: Json | null;
+  issuer: Json | null;
+  chainAnchors: Json[];
+  signatures: MajikSignatureV2RecordJson[];
+  status: {
+    multiSig: boolean;
+    hasSignature: boolean;
+    signed: boolean;
+    sealed: boolean;
+  };
+  sealInfo: Json | null;
+  sealIntegrity: Json & { valid: boolean; reason?: string };
+}
+
+/** V2 envelope sealing request. */
+export interface SealV2FileArgs {
+  input: FileInput;
+  sealedBy: string;
+  timestamp?: string;
+  mimeType?: string;
+  forceFallback?: boolean;
+  hashAlgorithm?: string;
+  output?: OutputTarget;
+}
+
+/** Result of sealing a V2 file. */
+export interface SealedV2FileResult {
+  file: BytesOutput;
+  envelope: Json;
+  handler: string;
+  mimeType: string;
+}
