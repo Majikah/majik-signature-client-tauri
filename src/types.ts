@@ -1732,19 +1732,34 @@ export interface SignBatchDetachedV2Args {
   context?: Ctx;
 }
 
+export interface MajikSignatureV2EnvelopeJson extends Json {
+  version: number;
+  alg: KeyId[];
+  policy?: Json | null;
+  signatures: MajikSignatureV2RecordJson[];
+  seal?: Json | null;
+  chainAnchors?: ChainAnchorV2[] | null;
+  fileVersions?: Json[] | null;
+}
+
 export interface MjksMapV2Entry {
   path: string;
   contentHash: MajikHashV2;
   size?: number | null;
   mimeType?: string | null;
-  envelope: Json;
+  envelope: MajikSignatureV2EnvelopeJson;
 }
 
-/** Logical JSON manifest with an algorithm-tagged root commitment. */
-export interface MjksMapV2JSON {
+/** Caller-provided schema-V2 manifest input; the implementation derives the root hash when omitted. */
+export interface MjksMapV2Input {
   version: 2;
   createdAt: string;
   entries: MjksMapV2Entry[];
+  hash?: MajikHashV2;
+}
+
+/** Canonical logical MJKSMAP manifest returned by native verification/signing operations. */
+export interface MjksMapV2JSON extends MjksMapV2Input {
   hash: MajikHashV2;
 }
 
@@ -1774,7 +1789,7 @@ export type SignBatchDetachedV2Result =
     };
 
 export interface VerifyFilesFromV2MjksMapArgs {
-  map: MjksMapV2JSON;
+  map: MjksMapV2Input;
   files: DetachedMapFileV2[];
   expectedSigners?: StreamingSignerRefV2[];
   allowEmbeddedSigners?: boolean;
