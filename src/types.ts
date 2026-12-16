@@ -1784,11 +1784,17 @@ export interface VerifyTsaV2Args {
   trustedTsaSigner?: StreamingSignerRefV2;
 }
 
+/** Buffered embedded batch options; detached-only TSA attachment is intentionally excluded. */
+export type BatchEmbeddedSignV2Options = Omit<
+  VersionedFileSigningV2Options,
+  "tsa" | "trustedTsaSigner"
+>;
+
 /** One file participating in a version-aware embedded batch-sign request. */
 export interface BatchEmbeddedSignItemV2 {
   input: FileInput;
   output?: OutputTarget;
-  options?: VersionedFileSigningV2Options;
+  options?: BatchEmbeddedSignV2Options;
 }
 
 /** V2 embedded batch signing uses the same signing profile/options for each item. */
