@@ -97,7 +97,7 @@ describe("version-aware buffered signing facade", () => {
     await client.signFileDetachedVersioned(signDetached);
     await client.verifyFileVersioned(verifyFile);
 
-    expect(transport.calls.filter(({ command }) => command !== "open_session" && command !== "get_contract_info")).toEqual([
+    expect(transport.calls.filter(({ command }) => command !== "open_session" && command !== "get_contract_info" && command !== "get_contract_info")).toEqual([
       { command: "sign_text_versioned", args: { args: signText } },
       { command: "verify_text_versioned", args: { args: verifyText } },
       { command: "sign_file_versioned", args: { args: signFile } },
@@ -179,7 +179,7 @@ describe("version-aware buffered signing facade", () => {
       expectedDigest: { alg: "hash:sha-512", hash: "AA==" },
     });
 
-    expect(transport.calls.filter(({ command }) => command !== "open_session")).toEqual([
+    expect(transport.calls.filter(({ command }) => command !== "open_session" && command !== "get_contract_info")).toEqual([
       { command: "parse_versioned_signature", args: { input: signature } },
       { command: "deserialize_versioned_signature", args: { serialized: "eyJ2ZXJzaW9uIjoyfQ==" } },
       { command: "parse_versioned_signature_cbor", args: { input: { data: "oWV2ZXJzaW9uAg==" } } },
@@ -318,5 +318,219 @@ describe("version-aware buffered signing facade", () => {
     expect(transport.calls).toHaveLength(initialCalls);
     await client.dispose();
   });
+
+
+  it("routes buffered detached V2 TSA tokens through the lossless native command", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const token = {
+      version: 2,
+      payloadVersion: 2,
+      id: "tsa-token",
+      payload: {
+        digest: { alg: "hash:sha-512", hash: "ab".repeat(64), scope: "content" as const },
+        nonce: "nonce-1",
+        timestamp: "2026-12-16T10:00:00Z",
+        tsa: { id: "trusted-tsa", signerFingerprint: "tsa-fingerprint" },
+      },
+      signature: {
+        version: 2,
+        payloadVersion: 2,
+        signerId: "tsa-fingerprint",
+        keys: [{ id: "classic:ed25519", publicKey: "AA==" }],
+        contentHash: { alg: "hash:sha-512", hash: "cd".repeat(64) },
+        timestamp: "2026-12-16T10:00:00Z",
+        signatures: [{ alg: "classic:ed25519", signature: "AA==" }],
+      },
+    };
+    const tsaSigner = { accountId: "tsa-account" };
+    const args = {
+      input: { path: "/tmp/source.pdf" },
+      output: { path: "/tmp/source.mjksig" },
+      strippedOutput: { path: "/tmp/source.clean.pdf" },
+      options: {
+        v2: {
+          algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
+          tsa: token,
+          trustedTsaSigner: tsaSigner,
+        },
+      },
+      ctx: { accountId: "signing-account", source: "gui" as const },
+    };
+
+    await client.signFileDetachedVersioned(args);
+    const call = transport.calls.at(-1)!;
+    expect(call.command).toBe("sign_file_detached_versioned_with_tsa");
+    const payload = call.args?.args as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      input: args.input,
+      output: args.output,
+      strippedOutput: args.strippedOutput,
+      tsa: token,
+      trustedTsaSigner: tsaSigner,
+      context: args.ctx,
+      options: { algorithms: args.options.v2.algorithms },
+    });
+    await client.dispose();
+  });
+
+  it("requires a trusted TSA signer when attaching a V2 detached timestamp", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const initialCalls = transport.calls.length;
+
+    expect(() => client.signFileDetachedVersioned({
+      input: { path: "/tmp/source.pdf" },
+      options: { v2: { tsa: { version: 2 } as never } },
+    })).toThrow(/trustedTsaSigner/);
+    expect(transport.calls).toHaveLength(initialCalls);
+    await client.dispose();
+  });
+
+  it("maps V2 embedded batch signing and mixed V1/V2 batch verification", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const signerV2 = {
+      accountId: "trusted-v2-account",
+    };
+    const signArgs = {
+      files: [{
+        input: { path: "/tmp/one.pdf" },
+        output: { path: "/tmp/one.signed.pdf" },
+        options: {
+          algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
+          expectedSigners: [signerV2],
+          saveHistoryPayload: false,
+        },
+      }],
+      context: { accountId: "signing-account", source: "gui" as const },
+    };
+    const verifyArgs = {
+      files: [
+        { input: { path: "/tmp/legacy-v1.pdf" }, mimeType: "application/pdf" },
+        { input: { path: "/tmp/signed-v2.pdf" }, mimeType: "application/pdf" },
+      ],
+      expectedSignerV1: {
+        signerId: "trusted-v1",
+        edPublicKey: "AA==",
+        mlDsaPublicKey: "AA==",
+      },
+      expectedSignersV2: [signerV2],
+      allowEmbeddedSigners: false,
+    };
+
+    await client.batchSignFilesVersioned(signArgs);
+    await client.batchVerifyFilesVersioned(verifyArgs);
+
+    expect(transport.calls.slice(-2)).toEqual([
+      { command: "batch_sign_files_versioned", args: { args: signArgs } },
+      { command: "batch_verify_files_versioned", args: { args: verifyArgs } },
+    ]);
+    await client.dispose();
+  });
+
+  it("maps V2 SignRoom session signing and authoritative verification", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const context = {
+      sessionId: "session-1",
+      challengeId: "challenge-1",
+      policyHash: "policy-hash-1",
+    };
+    const signer = { accountId: "participant-account" };
+    const signArgs = {
+      input: { path: "/tmp/signroom.pdf" },
+      output: { path: "/tmp/signroom.signed.pdf" },
+      envelopeOutput: { path: "/tmp/signroom.mjksig" },
+      sessionContext: context,
+      expectedSigners: [signer],
+      context: { accountId: "participant-account", source: "api" as const },
+    };
+    const verifyArgs = {
+      input: { path: "/tmp/signroom.pdf" },
+      envelope: { path: "/tmp/signroom.mjksig" },
+      expectedSessionContexts: { "participant-1": context },
+      expectedSignerPublicKeys: { "participant-1": signer },
+      requireTsa: true,
+    };
+
+    await client.signSessionFileV2(signArgs);
+    await client.verifySessionFileV2(verifyArgs);
+
+    expect(transport.calls.slice(-2)).toEqual([
+      { command: "sign_session_file_v2", args: { args: signArgs } },
+      { command: "verify_session_file_v2", args: { args: verifyArgs } },
+    ]);
+    await client.dispose();
+  });
+
+  it("maps V2 TSA issuance and verification", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const signArgs = {
+      request: {
+        digest: { alg: "hash:sha-512", hash: "aa".repeat(64), scope: "content" as const },
+      },
+      identity: { id: "timestamp-authority", signerFingerprint: "tsa-account-fingerprint" },
+      options: { nonce: "request-nonce", hashAlgorithm: "hash:sha-512" },
+      context: { accountId: "tsa-account", source: "api" as const },
+    };
+    const verifyArgs = {
+      signature: '{"version":2,"payloadVersion":2}',
+      trustedTsaSigner: { accountId: "tsa-account" },
+    };
+
+    await client.signTsaV2(signArgs);
+    await client.verifyTsaV2(verifyArgs);
+
+    expect(transport.calls.slice(-2)).toEqual([
+      { command: "sign_tsa_v2", args: { args: signArgs } },
+      { command: "verify_tsa_v2", args: { args: verifyArgs } },
+    ]);
+    await client.dispose();
+  });
+
+  it("maps V2 MJKSMAP detached signing and verification", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const map = {
+      version: 2 as const,
+      createdAt: "2026-12-16T10:00:00Z",
+      entries: [],
+      hash: { alg: "hash:sha-512", hash: "ef".repeat(64) },
+    };
+    const signArgs = {
+      files: [{ path: "contracts/one.pdf", input: { path: "/tmp/one.pdf" } }],
+      options: { mode: "map" as const, algorithms: ["classic:ed25519", "pq:ml-dsa-87"] },
+      mapOutput: { path: "/tmp/contracts.mjksmap" },
+    };
+    const verifyArgs = {
+      map,
+      files: [{ path: "contracts/one.pdf", input: { path: "/tmp/one.pdf" } }],
+      expectedSigners: [{ accountId: "trusted-account" }],
+      allowEmbeddedSigners: false,
+    };
+
+    await client.signBatchDetachedV2(signArgs);
+    await client.verifyFilesFromV2MjksMap(verifyArgs);
+
+    expect(transport.calls.slice(-2)).toEqual([
+      { command: "sign_batch_detached_v2", args: { args: signArgs } },
+      { command: "verify_files_from_v2_mjksmap", args: { args: verifyArgs } },
+    ]);
+    await client.dispose();
+  });
+
+  it("checks the native plugin contract during initialization", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    expect(await client.getContractInfo()).toMatchObject({
+      apiVersion: "2.3.2",
+      contractVersion: "2.3.2",
+      commandCount: 197,
+    });
+    await client.dispose();
+  });
+
 
 });
