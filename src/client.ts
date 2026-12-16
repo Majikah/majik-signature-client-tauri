@@ -653,7 +653,11 @@ function validateVersionedFileSignArgs(args: VersionedSignFileArgs | VersionedSi
   }
   const v2 = args.options?.v2;
   if (v2) {
-    validateStreamingV2SignOptions(v2);
+    const { trustedTsaSigner, ...streamingCompatibleOptions } = v2;
+    validateStreamingV2SignOptions(
+      streamingCompatibleOptions as StreamingSignV2Options,
+    );
+    validateOptionalV2SignerRef(trustedTsaSigner, "options.v2.trustedTsaSigner");
     if (v2.contentType !== undefined) validateBoundedText(v2.contentType, "options.v2.contentType", 1_024);
     if (v2.timestamp !== undefined) validateBoundedText(v2.timestamp, "options.v2.timestamp", 128);
     if (v2.validUntil !== undefined) validateBoundedText(v2.validUntil, "options.v2.validUntil", 128);
