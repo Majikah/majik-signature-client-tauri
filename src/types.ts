@@ -1313,3 +1313,68 @@ export interface SigOnlyEventMap {
 
 /** Public TypeScript wire shape for SigOnlyEventType in the signature-client facade. */
 export type SigOnlyEventType = keyof SigOnlyEventMap;
+
+// ─── Versioned signature-record parsing and trust-explicit verification ─────
+
+/** Protocol-specific V2 JSON record returned by the parser. */
+export interface MajikSignatureV2RecordJson extends Json {
+  version: 2;
+  payloadVersion: 1 | 2;
+  signerId: string;
+  keys: Json[];
+  contentHash: { alg: string; hash: string };
+  contentType?: string;
+  timestamp: string;
+  signatures: Json[];
+  allowlistHash?: { alg: string; hash: string };
+  validUntil?: string;
+  versionChainHash?: { alg: string; hash: string };
+  sessionContextHash?: { alg: string; hash: string };
+  policyHash?: { alg: string; hash: string };
+  tsa?: Json;
+}
+
+/** V1 or V2 record shape, retained without converting one protocol into the other. */
+export type VersionedSignatureRecordJson = MajikSignatureJSON | MajikSignatureV2RecordJson;
+
+/** Parsed record and its declared protocol version; parsing does not authenticate it. */
+export interface VersionedSignatureRecordResult {
+  protocolVersion: 1 | 2;
+  signature: VersionedSignatureRecordJson;
+}
+
+/** V1 fixed-key or V2 algorithm-indexed signer material from an independent trust source. */
+export type VersionedExpectedSignerInput = ExpectedSigner | ExpectedSignerV2;
+
+/** Digest committed by the record: Base64 SHA-256 for V1 or a tagged hash for V2. */
+export type VersionedSignatureDigestInput = string | { alg: string; hash: string };
+
+/** Content verification request. The content is independently loaded and hashed by Rust. */
+export interface VerifyVersionedSignatureArgs {
+  content: FileInput;
+  signature: string;
+  expectedSigner: VersionedExpectedSignerInput;
+  now?: string;
+}
+
+/** Commitment-only request; it does not establish the availability or integrity of original bytes. */
+export interface VerifyVersionedCommitmentArgs {
+  signature: string;
+  expectedSigner: VersionedExpectedSignerInput;
+  now?: string;
+}
+
+/** Digest-commitment request; the digest and signer must be independently established. */
+export interface VerifyVersionedDigestArgs {
+  signature: string;
+  expectedDigest: VersionedSignatureDigestInput;
+  expectedSigner: VersionedExpectedSignerInput;
+  expectedSessionContextHash?: string;
+  now?: string;
+}
+
+/** Result of one of the version-aware record verification modes. */
+export interface VersionedRecordVerificationResult {
+  protocolVersion: 1 | 2;
+  verification: Json & { valid: boolean; reason?: string };
+}
