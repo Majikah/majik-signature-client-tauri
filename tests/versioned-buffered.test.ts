@@ -135,4 +135,72 @@ describe("version-aware buffered signing facade", () => {
     ]);
     await client.dispose();
   });
+
+
+  it("maps versioned signature parsing and trust-explicit verification to native record commands", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+
+    const signature = '{"version":2,"payloadVersion":2}';
+    const expectedSigner = {
+      signerId: "trusted-signer",
+      keys: [{ id: "classic:ed25519", publicKey: "AA==" }],
+    };
+
+    await client.parseVersionedSignature(signature);
+    await client.deserializeVersionedSignature("eyJ2ZXJzaW9uIjoyfQ==");
+    await client.parseVersionedSignatureCbor({ data: "oWV2ZXJzaW9uAg==" });
+    await client.verifyVersionedSignature({
+      content: { path: "/tmp/source.pdf" },
+      signature,
+      expectedSigner,
+    });
+    await client.verifyVersionedCommitment({ signature, expectedSigner });
+    await client.verifyVersionedDigest({
+      signature,
+      expectedSigner,
+      expectedDigest: { alg: "hash:sha-512", hash: "AA==" },
+    });
+
+    expect(transport.calls.filter(({ command }) => command !== "open_session")).toEqual([
+      { command: "parse_versioned_signature", args: { input: signature } },
+      { command: "deserialize_versioned_signature", args: { serialized: "eyJ2ZXJzaW9uIjoyfQ==" } },
+      { command: "parse_versioned_signature_cbor", args: { input: { data: "oWV2ZXJzaW9uAg==" } } },
+      {
+        command: "verify_versioned_signature",
+        args: { args: { content: { path: "/tmp/source.pdf" }, signature, expectedSigner } },
+      },
+      {
+        command: "verify_versioned_commitment",
+        args: { args: { signature, expectedSigner } },
+      },
+      {
+        command: "verify_versioned_digest",
+        args: { args: { signature, expectedSigner, expectedDigest: { alg: "hash:sha-512", hash: "AA==" } } },
+      },
+    ]);
+
+    await client.dispose();
+  });
+
+  it("rejects empty records and trustless verification requests before IPC", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const initialCalls = transport.calls.length;
+
+    expect(() => client.parseVersionedSignature("  ")).toThrow(/non-empty signature record/);
+    expect(() => client.verifyVersionedCommitment({
+      signature: "{}",
+      expectedSigner: {} as never,
+    })).toThrow(/independently trusted signer material/);
+    expect(() => client.verifyVersionedDigest({
+      signature: "{}",
+      expectedSigner: { signerId: "trusted", keys: [{ id: "classic:ed25519", publicKey: "AA==" }] },
+      expectedDigest: 123 as never,
+    })).toThrow(/expectedDigest/);
+
+    expect(transport.calls).toHaveLength(initialCalls);
+    await client.dispose();
+  });
+
 });
