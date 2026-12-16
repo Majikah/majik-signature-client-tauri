@@ -122,6 +122,19 @@ Every verification method requires independent expected-signer material; embedde
 are not identity proof. Commitment and digest modes do not prove that original content bytes are
 available or intact.
 
+Buffered `FileInput` operations, including version-aware signing and verification, load the file bytes
+into memory and remain subject to the native client's 1 GiB buffered-input limit. For multi-gigabyte
+files, use the native-path streaming methods described below.
+
+For a workflow that must write a legacy V1 file, select it explicitly:
+
+```ts
+const legacySigned = await majik.signFileVersioned({
+  input: { path: "C:/docs/contract.pdf" },
+  options: { protocolVersion: 1, v1: { contentType: "application/pdf" } },
+});
+```
+
 The existing unversioned buffered methods remain V1 compatibility operations in this release.
 Native-path streaming continues to use its existing V2-default APIs and explicit V1 compatibility
 methods.
