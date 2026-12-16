@@ -155,11 +155,18 @@ methods.
 
 ## Native plugin compatibility
 
-This facade release requires `tauri-plugin-majik-signature-client` **2.3.2 or later**.
-The V2 native-path prior-revision and MJKSMAP batch methods invoke commands introduced in
-native plugin 2.3.1; the version-aware buffered APIs in this release require native plugin 2.3.2. Earlier plugin releases do not register those commands and will report
-them as unavailable. The plugin in turn depends on the published
-`majik-signature-client 2.3.2` Rust crate.
+This facade release requires the matching `tauri-plugin-majik-signature-client 2.3.2`
+contract and the published `majik-signature-client 2.3.2` Rust crate. The facade queries
+`get_contract_info` during initialization and checks API version, contract version,
+command count and required feature flags. Older plugins and partial command surfaces fail
+initialization with an explicit compatibility error instead of silently failing later when
+a V2 method is called. The current native contract reports 198 commands.
+
+The 2.3.2 buffered V2 surface includes versioned record parsing/verification, V2 inspection
+and seals, chain/revision/order workflows, V2 embedded batch signing, mixed V1/V2 batch
+verification, detached TSA attachment, SignRoom session operations, V2 TSA sign/verify,
+and detached MJKSMAP signing/verification. Embedded signer keys remain self-asserted;
+identity-sensitive methods accept independent account/contact/expected-signer references.
 
 If your Tauri application uses a restrictive capability allowlist, grant the individual permissions
 needed by the operations your webview calls:
@@ -229,6 +236,25 @@ Use `getSystemProfile()` and `getRecommendedStreamingConfig()` to inspect the na
 Subclass it for online features (`MajikSignatureClientDatabase`): `this.invoke()` for any command, your own axios layer on top.
 `npm ci` installs the published peer and development dependencies; `npm run typecheck`, `npm test` and `npm run build` validate the facade package.
 
+
+
+## Additional buffered V2 batch, session, TSA and MJKSMAP IPC
+
+The remaining 2.3.2 buffered V2 operations are exposed through dedicated commands:
+
+- `batch_sign_files_versioned` signs a bounded list of embedded V2 files with per-file output targets and independent per-file failure results.
+- `batch_verify_files_versioned` identifies each input as V1 or V2, verifies each protocol with its appropriate trusted-signer input, and preserves request order and per-file failures.
+- `sign_file_detached_versioned_with_tsa` carries both the V2 timestamp token and the independently trusted TSA signer; the token and trust input must be supplied together.
+- `sign_file_versioned_with_session_context` preserves the caller-established tagged `sessionContextHash` for buffered embedded V2 signing.
+- `sign_session_file_v2` and `verify_session_file_v2` implement SignRoom participant signing and authoritative session-context/public-key verification.
+- `sign_tsa_v2` and `verify_tsa_v2` issue and verify V2 timestamp-authority tokens. Verification reports cryptographic validity separately from independent TSA trust.
+- `sign_batch_detached_v2` supports V2 MJKSMAP or separate-sidecar output. `verify_files_from_v2_mjksmap` checks supplied files against a validated V2 map.
+
+The new `get_contract_info` command returns the API version, contract version, command count and supported feature flags. The TypeScript facade checks this response during initialization and rejects an older or incomplete native plugin contract before accepting calls. The current 2.3.2 contract reports 198 commands.
+
+Embedded signer keys remain self-asserted. Provide independent account/contact/expected-signer material for identity-sensitive verification. Embedded keys may be used only when the caller explicitly opts into that trust model. The V2 session verifier requires authoritative session contexts and trusted signer keys; it does not derive trust from the signature envelope.
+
+Buffered file operations remain capped at 1 GiB aggregate bytes for batch operations and should not be used for multi-gigabyte inputs. Use the native-path streaming methods for large files. V2 MJKSMAP anchor registration records an externally confirmed anchor; it does not submit a blockchain transaction.
 
 ## Native-path streaming batches (V1 and V2)
 
