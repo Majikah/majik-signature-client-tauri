@@ -113,6 +113,12 @@ protocol version, either directly or through its V1/V2 options. The returned V2
 verification object retains per-signer results and policy, revision-chain and seal integrity
 rather than being reduced to the legacy V1 result shape.
 
+The facade also provides `inspectV2File()` to retrieve V2 envelope metadata, allowlists, signatories,
+issuer information, chain anchors, signature records, status flags and seal integrity in one
+response. `sealV2File()` writes a V2 integrity seal and returns either an output path or inline bytes.
+Inspection remains distinct from signer authentication; use the dedicated verification methods for
+cryptographic signer verification.
+
 The record-level APIs `parseVersionedSignature()`, `deserializeVersionedSignature()`, and
 `parseVersionedSignatureCbor()` perform structural parsing only. Use
 `verifyVersionedSignature()` when the original bytes are available,
