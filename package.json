@@ -30,8 +30,8 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run build",
-    "package": "npm run build && npm version patch && git push && git push --tags",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build",
+    "package": "npm run build && npm pack --dry-run",
     "test": "vitest run",
     "test:watch": "vitest"
   },

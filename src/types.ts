@@ -1,7 +1,8 @@
 /**
- * Wire types for the signature plugin (camelCase JSON). They mirror `majik_signature_client::ipc`.
- * Results that are rich crate-native structures (envelope info, seal info, order results, ...) are
- * typed loosely as `Json`; the fields you rely on are documented where they are used.
+ * Wire types for the signature plugin (camelCase JSON). They mirror the native IPC DTOs.
+ * Versioned records and verification results use explicit protocol-specific structures.
+ * Json remains for intentionally open-ended extension metadata and nested native records
+ * whose schema is not part of the stable facade contract.
  */
 
 import type {
@@ -231,13 +232,13 @@ export interface VersionedSignTextArgs {
 
 /** Result of V1/V2 text signing, retaining the exact protocol-specific record and tagged V2 hash. */
 export interface VersionedSignTextResult {
-  signature: Json;
+  signature: VersionedSignatureRecordJson;
   serialized: string;
   protocolVersion: 1 | 2;
   signerId: string;
   contentHash: string;
   contentHashAlgorithm?: string;
-  contentHashEntry?: { alg: string; hash: string };
+  contentHashEntry?: MajikHashV2;
   timestamp: string;
   contentType: string | null;
 }
@@ -259,12 +260,10 @@ export interface VersionedVerifyTextArgs {
   source?: HistorySource;
 }
 
-/** Protocol-tagged text verification; verification preserves its V1 or V2 result shape. */
-export interface VersionedVerifyTextResult {
-  protocolVersion: 1 | 2;
-  valid: boolean;
-  verification: Json;
-}
+/** Protocol-tagged text verification; V1 and V2 payloads retain their native result types. */
+export type VersionedVerifyTextResult =
+  | { protocolVersion: 1; valid: boolean; verification: VerificationResult }
+  | { protocolVersion: 2; valid: boolean; verification: StreamingVerificationResultV2 };
 
 /** V2 file-version metadata supplied to the buffered file-signing IPC. */
 export interface VersionedFileVersionV2Input {
@@ -339,18 +338,18 @@ export interface VersionedSignDetachedFileArgs {
 /** Version-aware embedded signing result. */
 export interface VersionedSignedFile {
   file: BytesOutput;
-  signature: Json;
+  signature: VersionedSignatureRecordJson;
   protocolVersion: 1 | 2;
   handler: string;
   mimeType: string;
-  envelope?: Json;
+  envelope?: MajikSignatureV2EnvelopeJson | Json;
 }
 
 /** Version-aware detached signing result. */
 export interface VersionedDetachedSignedFile {
   envelope: BytesOutput;
   stripped?: BytesOutput;
-  signature: Json;
+  signature: VersionedSignatureRecordJson;
   protocolVersion: 1 | 2;
   handler: string;
   mimeType: string;
@@ -1373,10 +1372,9 @@ export interface VerifyVersionedDigestArgs {
 }
 
 /** Result of one of the version-aware record verification modes. */
-export interface VersionedRecordVerificationResult {
-  protocolVersion: 1 | 2;
-  verification: Json & { valid: boolean; reason?: string };
-}
+export type VersionedRecordVerificationResult =
+  | { protocolVersion: 1; verification: VerificationResult }
+  | { protocolVersion: 2; verification: StreamingVerificationResultV2 };
 
 /** Read-only inspection of a V2 file; structural fields do not establish signer identity. */
 export interface InspectV2FileArgs {
