@@ -472,7 +472,8 @@ function validateBatchEmbeddedSignArgs(args: BatchEmbeddedSignArgsV2): void {
   args.files.forEach((file, index) => {
     validateFileInputMetadata(file.input, "files[" + index + "].input");
     if (file.options) {
-      if (file.options.tsa !== undefined || file.options.trustedTsaSigner !== undefined) {
+      const rawOptions = file.options as unknown as Record<string, unknown>;
+      if (rawOptions.tsa !== undefined || rawOptions.trustedTsaSigner !== undefined) {
         throw new TypeError("TSA attachment is supported only for detached V2 signing, not embedded batch signing.");
       }
       validateVersionedFileSignArgs({
