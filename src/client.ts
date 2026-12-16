@@ -126,6 +126,7 @@ import type {
 
 import type {
   VersionedSignatureRecordResult,
+  MajikSignatureV2RecordJson,
   VerifyVersionedSignatureArgs,
   VerifyVersionedCommitmentArgs,
   VerifyVersionedDigestArgs,
