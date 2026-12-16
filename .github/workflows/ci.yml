@@ -48,3 +48,6 @@ jobs:
 
       - name: Package dry-run
         run: npm pack --dry-run
+
+      - name: Publish dry-run
+        run: npm publish --dry-run
