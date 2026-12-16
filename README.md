@@ -119,6 +119,8 @@ verification, and embedded/detached signer-order verification. These verificatio
 independent expected-signer descriptors unless `allowEmbeddedSigners: true` is explicitly selected.
 That override accepts self-asserted embedded keys and must not be treated as independent identity proof.
 
+Buffered V2 signing preserves `sessionContextHash` through a dedicated native command when the caller supplies an independently established digest. TSA token attachment is reserved for detached V2 signing and requires a matching trusted TSA signer reference.
+
 The facade also provides `inspectV2File()` to retrieve V2 envelope metadata, allowlists, signatories,
 issuer information, chain anchors, signature records, status flags and seal integrity in one
 response. `sealV2File()` writes a V2 integrity seal and returns either an output path or inline bytes.
