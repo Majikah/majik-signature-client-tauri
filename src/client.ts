@@ -134,6 +134,21 @@ import type {
   VersionedV2FileInspection,
   SealV2FileArgs,
   SealedV2FileResult,
+  ChainAnchorV2,
+  CanAnchorV2FileArgs,
+  RegisterV2ChainAnchorArgs,
+  StripV2SignatureArgs,
+  ExtractV2SignaturesArgs,
+  VerifyV2FileChainArgs,
+  VerifyV2DetachedChainArgs,
+  VerifyV2FileRevisionsArgs,
+  VerifyV2DetachedRevisionsArgs,
+  VerifyV2FileOrderArgs,
+  VerifyV2DetachedOrderArgs,
+  V2FileChainVerificationResult,
+  V2RevisionSetVerificationResult,
+  V2SignatureOrderResult,
+  V2AnchorRegistrationResult,
 } from "./types.js";
 
 
@@ -334,6 +349,63 @@ function validateVersionedProtocolSelection(
   }
 }
 
+
+
+function validateV2FileWorkflowInput(input: FileInput, mimeType?: string): void {
+  validateFileInputMetadata(input, "input");
+  if (mimeType !== undefined) validateBoundedText(mimeType, "mimeType", 255);
+}
+
+function validateV2SignerList(
+  signers: ExpectedSignerV2[] | undefined,
+  field: string,
+  allowEmpty: boolean,
+): void {
+  if (signers === undefined) return;
+  if (!Array.isArray(signers) || (!allowEmpty && signers.length === 0) || signers.length > 10_000) {
+    throw new TypeError(field + " must contain " + (allowEmpty ? "0" : "1") + " to 10000 signer descriptors.");
+  }
+  for (let index = 0; index < signers.length; index += 1) {
+    const signer = signers[index];
+    if (!signer || typeof signer.signerId !== "string" || !signer.signerId.trim() ||
+      !Array.isArray(signer.keys) || signer.keys.length === 0 || signer.keys.length > 32) {
+      throw new TypeError(field + "[" + index + "] must include a signerId and 1 to 32 public keys.");
+    }
+  }
+}
+
+function validateV2TrustOptions(
+  expectedSigners?: ExpectedSignerV2[],
+  allowEmbeddedSigners?: boolean,
+  now?: string,
+): void {
+  validateV2SignerList(expectedSigners, "expectedSigners", true);
+  if ((!expectedSigners || expectedSigners.length === 0) && allowEmbeddedSigners !== true) {
+    throw new TypeError("Supply expectedSigners or explicitly set allowEmbeddedSigners to true.");
+  }
+  if (now !== undefined) validateBoundedText(now, "now", 128);
+}
+
+function validateV2RevisionInputs(revisions?: FileInput[]): void {
+  if (revisions === undefined) return;
+  if (!Array.isArray(revisions) || revisions.length > 1000) {
+    throw new TypeError("revisions must contain no more than 1000 FileInput values.");
+  }
+  revisions.forEach((revision, index) => validateFileInputMetadata(revision, "revisions[" + index + "]"));
+}
+
+function validateV2ChainAnchor(anchor: ChainAnchorV2): void {
+  if (!anchor || anchor.version !== 2) throw new TypeError("anchor.version must be 2.");
+  const fields: Array<keyof ChainAnchorV2> = ["id", "chain", "network", "memo", "txSignature", "status"];
+  for (const field of fields) {
+    const value = anchor[field];
+    if (typeof value !== "string") throw new TypeError("anchor." + field + " must be a string.");
+    validateBoundedText(value, "anchor." + field, 4096);
+  }
+  if (!anchor.digest || typeof anchor.digest.alg !== "string" || typeof anchor.digest.hash !== "string") {
+    throw new TypeError("anchor.digest must contain alg and hash.");
+  }
+}
 
 function validateVersionedRecordVerificationArgs(
   signature: string,
@@ -1368,6 +1440,83 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
   }
 
 
+
+
+  /** Check whether an existing V2 envelope is eligible for an external chain anchor. */
+  canAnchorV2File(args: CanAnchorV2FileArgs): Promise<Json> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    return this.invoke<Json>("can_anchor_v2_file", compact({ args }));
+  }
+
+  /** Register an externally confirmed V2 chain anchor in the file envelope. */
+  registerV2ChainAnchor(args: RegisterV2ChainAnchorArgs): Promise<V2AnchorRegistrationResult> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    validateV2ChainAnchor(args.anchor);
+    return this.invoke<V2AnchorRegistrationResult>("register_v2_chain_anchor", compact({ args }));
+  }
+
+  /** Remove V2 signature metadata while preserving the file payload. */
+  stripV2Signature(args: StripV2SignatureArgs): Promise<BytesOutput> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    return this.invoke<BytesOutput>("strip_v2_signature", compact({ args }));
+  }
+
+  /** Extract V2 per-signer signature records from a file. */
+  extractV2Signatures(args: ExtractV2SignaturesArgs): Promise<MajikSignatureV2RecordJson[]> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    return this.invoke<MajikSignatureV2RecordJson[]>("extract_v2_signatures", compact({ args }));
+  }
+
+  /** Verify the embedded V2 revision chain with independently trusted signer material. */
+  verifyV2FileChain(args: VerifyV2FileChainArgs): Promise<V2FileChainVerificationResult> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    validateV2TrustOptions(args.expectedSigners, args.allowEmbeddedSigners, args.now);
+    return this.invoke<V2FileChainVerificationResult>("verify_v2_file_chain", compact({ args }));
+  }
+
+  /** Verify a detached V2 revision chain with independently trusted signer material. */
+  verifyV2DetachedChain(args: VerifyV2DetachedChainArgs): Promise<V2FileChainVerificationResult> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    validateFileInputMetadata(args.envelope, "envelope");
+    validateV2TrustOptions(args.expectedSigners, args.allowEmbeddedSigners, args.now);
+    return this.invoke<V2FileChainVerificationResult>("verify_v2_detached_chain", compact({ args }));
+  }
+
+  /** Verify archived V2 revisions against an embedded signature chain. */
+  verifyV2FileRevisions(args: VerifyV2FileRevisionsArgs): Promise<V2RevisionSetVerificationResult> {
+    validateFileInputMetadata(args.finalFile, "finalFile");
+    validateV2RevisionInputs(args.revisions);
+    validateV2TrustOptions(args.expectedSigners, args.allowEmbeddedSigners, args.now);
+    return this.invoke<V2RevisionSetVerificationResult>("verify_v2_file_revisions", compact({ args }));
+  }
+
+  /** Verify archived V2 revisions against detached signature evidence. */
+  verifyV2DetachedRevisions(args: VerifyV2DetachedRevisionsArgs): Promise<V2RevisionSetVerificationResult> {
+    validateFileInputMetadata(args.finalFile, "finalFile");
+    validateFileInputMetadata(args.envelope, "envelope");
+    validateV2RevisionInputs(args.revisions);
+    validateV2TrustOptions(args.expectedSigners, args.allowEmbeddedSigners, args.now);
+    return this.invoke<V2RevisionSetVerificationResult>("verify_v2_detached_revisions", compact({ args }));
+  }
+
+  /** Verify chronological V2 signer order against an independently trusted signer sequence. */
+  verifyV2FileOrder(args: VerifyV2FileOrderArgs): Promise<V2SignatureOrderResult> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    validateV2TrustOptions(args.expectedSigners, args.allowEmbeddedSigners, args.now);
+    validateV2SignerList(args.expectedOrder, "expectedOrder", false);
+    validateV2SignerList(args.trustedTsaSigners, "trustedTsaSigners", true);
+    return this.invoke<V2SignatureOrderResult>("verify_v2_file_order", compact({ args }));
+  }
+
+  /** Verify detached V2 signer order against an independently trusted signer sequence. */
+  verifyV2DetachedOrder(args: VerifyV2DetachedOrderArgs): Promise<V2SignatureOrderResult> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    validateFileInputMetadata(args.envelope, "envelope");
+    validateV2TrustOptions(args.expectedSigners, args.allowEmbeddedSigners, args.now);
+    validateV2SignerList(args.expectedOrder, "expectedOrder", false);
+    validateV2SignerList(args.trustedTsaSigners, "trustedTsaSigners", true);
+    return this.invoke<V2SignatureOrderResult>("verify_v2_detached_order", compact({ args }));
+  }
 
   /** Inspect V2 envelope metadata, signer state, external anchors and seal integrity. */
   inspectV2File(args: InspectV2FileArgs): Promise<VersionedV2FileInspection> {
