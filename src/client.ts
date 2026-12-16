@@ -1011,6 +1011,7 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
         "v2-tsa-sign-verify",
         "v2-detached-mjksmap",
         "v2-detached-tsa-attachment",
+        "v2-buffered-session-context",
       ];
       const missingFeatures = requiredFeatures.filter(
         (feature) => !contract.features.includes(feature),
@@ -1018,12 +1019,12 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
       if (
         contract.apiVersion !== "2.3.2" ||
         contract.contractVersion !== "2.3.2" ||
-        contract.commandCount !== 197 ||
+        contract.commandCount !== 198 ||
         missingFeatures.length > 0
       ) {
         throw new Error(
           "Incompatible Majik Signature native plugin: expected API/contract 2.3.2 " +
-            "with 197 commands; received API " +
+            "with 198 commands; received API " +
             String(contract.apiVersion) +
             ", contract " +
             String(contract.contractVersion) +
@@ -2206,6 +2207,26 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
 /** Sign a buffered file using V2 by default or an explicit V1 override. */
   signFileVersioned(args: VersionedSignFileArgs): Promise<VersionedSignedFile> {
     validateVersionedFileSignArgs(args);
+    const v2Options = args.options?.v2;
+    if (v2Options?.tsa !== undefined || v2Options?.trustedTsaSigner !== undefined) {
+      throw new TypeError("TSA attachment is supported only for detached V2 signing.");
+    }
+    if (v2Options?.sessionContextHash !== undefined) {
+      if (args.options?.protocolVersion === 1 || args.options?.v1 !== undefined) {
+        throw new TypeError("sessionContextHash is supported only for V2 embedded signing.");
+      }
+      return this.invoke<VersionedSignedFile>(
+        "sign_file_versioned_with_session_context",
+        compact({
+          args: {
+            input: args.input,
+            output: args.output,
+            options: v2Options,
+            context: args.ctx,
+          },
+        }),
+      );
+    }
     return this.invoke<VersionedSignedFile>("sign_file_versioned", compact({ args }));
   }
 
@@ -2214,12 +2235,15 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     validateVersionedFileSignArgs(args);
     const requestedVersion = args.options?.protocolVersion ?? (args.options?.v1 ? 1 : 2);
     const v2Options = args.options?.v2;
-    if (v2Options?.tsa !== undefined) {
+    if (v2Options?.tsa !== undefined || v2Options?.sessionContextHash !== undefined) {
       if (requestedVersion !== 2 || args.options?.v1 !== undefined) {
         throw new TypeError("V2 TSA tokens can only be attached to V2 detached signatures.");
       }
-      if (v2Options.trustedTsaSigner === undefined) {
+      if (v2Options.tsa !== undefined && v2Options.trustedTsaSigner === undefined) {
         throw new TypeError("trustedTsaSigner is required when a V2 TSA token is attached.");
+      }
+      if (v2Options.tsa === undefined && v2Options.trustedTsaSigner !== undefined) {
+        throw new TypeError("A trusted TSA signer cannot be supplied without a V2 TSA token.");
       }
       const { tsa, trustedTsaSigner, ...options } = v2Options;
       return this.invoke<VersionedDetachedSignedFile>(
