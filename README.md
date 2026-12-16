@@ -113,6 +113,12 @@ protocol version, either directly or through its V1/V2 options. The returned V2
 verification object retains per-signer results and policy, revision-chain and seal integrity
 rather than being reduced to the legacy V1 result shape.
 
+The V2 facade also exposes `canAnchorV2File()`, `registerV2ChainAnchor()`, `extractV2Signatures()`,
+`stripV2Signature()`, embedded/detached chain verification, embedded/detached revision-archive
+verification, and embedded/detached signer-order verification. These verification methods require
+independent expected-signer descriptors unless `allowEmbeddedSigners: true` is explicitly selected.
+That override accepts self-asserted embedded keys and must not be treated as independent identity proof.
+
 The facade also provides `inspectV2File()` to retrieve V2 envelope metadata, allowlists, signatories,
 issuer information, chain anchors, signature records, status flags and seal integrity in one
 response. `sealV2File()` writes a V2 integrity seal and returns either an output path or inline bytes.
