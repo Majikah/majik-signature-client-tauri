@@ -13,11 +13,14 @@ contacts, groups, stamps, logs, preferences, signing and verification, seals, si
 ```ts
 const majik = await MajikSignatureClientTauri.open({ onUnlockRequested: askForPassphrase });
 
-const signed = await majik.signFile({
+const signed = await majik.signFileVersioned({
   input: { path: "C:\\docs\\contract.pdf" },
   output: { path: "C:\\docs\\contract.signed.pdf" },
 });
-const result = await majik.verifyFile({ input: { path: signed.file.path! }, target: { accountId: majik.getActiveAccountId()! } });
+const result = await majik.verifyFileVersioned({
+  input: { path: signed.file.path! },
+  options: { v2: { expectedSigners: [{ accountId: majik.getActiveAccountId()! }] } },
+});
 
 // Optional additional algorithms; the mandatory core account keys are always included.
 await majik.createAccount({
@@ -109,6 +112,15 @@ Embedded verification can auto-detect V1/V2. Detached verification requires a se
 protocol version, either directly or through its V1/V2 options. The returned V2
 verification object retains per-signer results and policy, revision-chain and seal integrity
 rather than being reduced to the legacy V1 result shape.
+
+The record-level APIs `parseVersionedSignature()`, `deserializeVersionedSignature()`, and
+`parseVersionedSignatureCbor()` perform structural parsing only. Use
+`verifyVersionedSignature()` when the original bytes are available,
+`verifyVersionedCommitment()` when only the signed commitment is available, or
+`verifyVersionedDigest()` when the caller has independently established the digest.
+Every verification method requires independent expected-signer material; embedded keys alone
+are not identity proof. Commitment and digest modes do not prove that original content bytes are
+available or intact.
 
 The existing unversioned buffered methods remain V1 compatibility operations in this release.
 Native-path streaming continues to use its existing V2-default APIs and explicit V1 compatibility
