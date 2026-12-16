@@ -97,7 +97,7 @@ describe("version-aware buffered signing facade", () => {
     await client.signFileDetachedVersioned(signDetached);
     await client.verifyFileVersioned(verifyFile);
 
-    expect(transport.calls.filter(({ command }) => command !== "open_session" && command !== "get_contract_info" && command !== "get_contract_info")).toEqual([
+    expect(transport.calls.filter(({ command }) => command !== "open_session" && command !== "get_contract_info" && command !== "get_contract_info" && command !== "get_contract_info")).toEqual([
       { command: "sign_text_versioned", args: { args: signText } },
       { command: "verify_text_versioned", args: { args: verifyText } },
       { command: "sign_file_versioned", args: { args: signFile } },
@@ -179,7 +179,7 @@ describe("version-aware buffered signing facade", () => {
       expectedDigest: { alg: "hash:sha-512", hash: "AA==" },
     });
 
-    expect(transport.calls.filter(({ command }) => command !== "open_session" && command !== "get_contract_info")).toEqual([
+    expect(transport.calls.filter(({ command }) => command !== "open_session" && command !== "get_contract_info" && command !== "get_contract_info")).toEqual([
       { command: "parse_versioned_signature", args: { input: signature } },
       { command: "deserialize_versioned_signature", args: { serialized: "eyJ2ZXJzaW9uIjoyfQ==" } },
       { command: "parse_versioned_signature_cbor", args: { input: { data: "oWV2ZXJzaW9uAg==" } } },
