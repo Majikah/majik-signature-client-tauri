@@ -1425,3 +1425,66 @@ export interface SealedV2FileResult {
   handler: string;
   mimeType: string;
 }
+
+/** V2 external chain anchor record used only after a transaction is confirmed externally. */
+export interface ChainAnchorV2 {
+  version: number;
+  id: string;
+  chain: string;
+  network: string;
+  digest: { alg: string; hash: string };
+  memo: string;
+  txSignature: string;
+  slot?: number | null;
+  blockTime?: number | null;
+  confirmedAt?: string | null;
+  status: string;
+}
+
+export interface V2FileInputOptions {
+  input: FileInput;
+  mimeType?: string;
+  forceFallback?: boolean;
+}
+
+export interface CanAnchorV2FileArgs extends V2FileInputOptions {}
+export interface RegisterV2ChainAnchorArgs extends V2FileInputOptions {
+  anchor: ChainAnchorV2;
+  output?: OutputTarget;
+}
+export interface StripV2SignatureArgs extends V2FileInputOptions { output?: OutputTarget; }
+export interface ExtractV2SignaturesArgs extends V2FileInputOptions {}
+
+export interface VerifyV2FileChainArgs extends V2FileInputOptions {
+  expectedSigners?: ExpectedSignerV2[];
+  allowEmbeddedSigners?: boolean;
+  now?: string;
+}
+export interface VerifyV2DetachedChainArgs extends VerifyV2FileChainArgs { envelope: FileInput; }
+export interface VerifyV2FileRevisionsArgs extends Omit<VerifyV2FileChainArgs, "input"> {
+  finalFile: FileInput;
+  revisions?: FileInput[];
+}
+export interface VerifyV2DetachedRevisionsArgs extends VerifyV2FileRevisionsArgs { envelope: FileInput; }
+export interface VerifyV2FileOrderArgs extends VerifyV2FileChainArgs {
+  expectedOrder: ExpectedSignerV2[];
+  strict?: boolean;
+  trustedTsaSigners?: ExpectedSignerV2[];
+}
+export interface VerifyV2DetachedOrderArgs extends VerifyV2FileOrderArgs { envelope: FileInput; }
+
+export interface V2FileChainVerificationResult extends Json {
+  latest: Json;
+  history: Json[];
+  chainValid: boolean;
+  policyIntegrity: Json;
+  versionChainIntegrity: Json;
+  sealIntegrity: Json;
+}
+export interface V2RevisionSetVerificationResult extends Json { valid: boolean; }
+export interface V2SignatureOrderResult extends Json { valid: boolean; }
+export interface V2AnchorRegistrationResult {
+  file: BytesOutput;
+  handler: string;
+  mimeType: string;
+}
