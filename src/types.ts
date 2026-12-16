@@ -1317,20 +1317,20 @@ export type SigOnlyEventType = keyof SigOnlyEventMap;
 
 /** Protocol-specific V2 JSON record returned by the parser. */
 export interface MajikSignatureV2RecordJson extends Json {
-  version: 2;
-  payloadVersion: 1 | 2;
+  version: number;
+  payloadVersion: number;
   signerId: string;
-  keys: Json[];
-  contentHash: { alg: string; hash: string };
-  contentType?: string;
+  keys: StreamingSignerKeyEntryV2[];
+  contentHash: MajikHashV2;
+  contentType?: string | null;
   timestamp: string;
-  signatures: Json[];
-  allowlistHash?: { alg: string; hash: string };
-  validUntil?: string;
-  versionChainHash?: { alg: string; hash: string };
-  sessionContextHash?: { alg: string; hash: string };
-  policyHash?: { alg: string; hash: string };
-  tsa?: Json;
+  signatures: Array<{ alg: string; signature: string }>;
+  allowlistHash?: MajikHashV2 | null;
+  validUntil?: string | null;
+  versionChainHash?: MajikHashV2 | null;
+  sessionContextHash?: MajikHashV2 | null;
+  policyHash?: MajikHashV2 | null;
+  tsa?: MajikTimestampV2 | null;
 }
 
 /** V1 or V2 record shape, retained without converting one protocol into the other. */
