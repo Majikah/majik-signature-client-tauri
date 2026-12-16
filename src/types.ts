@@ -1,7 +1,8 @@
 /**
- * Wire types for the signature plugin (camelCase JSON). They mirror `majik_signature_client::ipc`.
- * Results that are rich crate-native structures (envelope info, seal info, order results, ...) are
- * typed loosely as `Json`; the fields you rely on are documented where they are used.
+ * Wire types for the signature plugin (camelCase JSON). They mirror the native IPC DTOs.
+ * Versioned records and verification results use explicit protocol-specific structures.
+ * Json remains for intentionally open-ended extension metadata and nested native records
+ * whose schema is not part of the stable facade contract.
  */
 
 import type {
@@ -231,13 +232,13 @@ export interface VersionedSignTextArgs {
 
 /** Result of V1/V2 text signing, retaining the exact protocol-specific record and tagged V2 hash. */
 export interface VersionedSignTextResult {
-  signature: Json;
+  signature: VersionedSignatureRecordJson;
   serialized: string;
   protocolVersion: 1 | 2;
   signerId: string;
   contentHash: string;
   contentHashAlgorithm?: string;
-  contentHashEntry?: { alg: string; hash: string };
+  contentHashEntry?: MajikHashV2;
   timestamp: string;
   contentType: string | null;
 }
@@ -259,12 +260,10 @@ export interface VersionedVerifyTextArgs {
   source?: HistorySource;
 }
 
-/** Protocol-tagged text verification; verification preserves its V1 or V2 result shape. */
-export interface VersionedVerifyTextResult {
-  protocolVersion: 1 | 2;
-  valid: boolean;
-  verification: Json;
-}
+/** Protocol-tagged text verification; V1 and V2 payloads retain their native result types. */
+export type VersionedVerifyTextResult =
+  | { protocolVersion: 1; valid: boolean; verification: VerificationResult }
+  | { protocolVersion: 2; valid: boolean; verification: StreamingVerificationResultV2 };
 
 /** V2 file-version metadata supplied to the buffered file-signing IPC. */
 export interface VersionedFileVersionV2Input {
@@ -291,6 +290,12 @@ export interface VersionedFileSigningV2Options {
   policy?: StreamingEnvelopePolicyOptionsV2;
   expectedSigners?: StreamingSignerRefV2[];
   saveHistoryPayload?: boolean;
+  /** V2 SignRoom context hash, when the application already has an authoritative digest. */
+  sessionContextHash?: { alg: string; hash: string };
+  /** Optional V2 timestamp token to attach to the detached or embedded signature. */
+  tsa?: MajikTimestampV2;
+  /** Independently trusted TSA signer used to validate an attached token. */
+  trustedTsaSigner?: StreamingSignerRefV2;
 }
 
 /** V1/V2 protocol selection for embedded buffered file signing. */
@@ -333,18 +338,18 @@ export interface VersionedSignDetachedFileArgs {
 /** Version-aware embedded signing result. */
 export interface VersionedSignedFile {
   file: BytesOutput;
-  signature: Json;
+  signature: VersionedSignatureRecordJson;
   protocolVersion: 1 | 2;
   handler: string;
   mimeType: string;
-  envelope?: Json;
+  envelope?: MajikSignatureV2EnvelopeJson;
 }
 
 /** Version-aware detached signing result. */
 export interface VersionedDetachedSignedFile {
   envelope: BytesOutput;
   stripped?: BytesOutput;
-  signature: Json;
+  signature: VersionedSignatureRecordJson;
   protocolVersion: 1 | 2;
   handler: string;
   mimeType: string;
@@ -373,13 +378,6 @@ export interface VersionedVerifyFileArgs {
   envelope?: FileInput;
   options?: VersionedFileVerifyOptions;
   source?: HistorySource;
-}
-
-/** Version-aware file verification, preserving all V2 signer and envelope-integrity details. */
-export interface VersionedFileVerifyResult {
-  protocolVersion: 1 | 2;
-  valid: boolean;
-  verification: Json;
 }
 
 // ─── File signing ────────────────────────────────────────────────────────────
@@ -1313,3 +1311,727 @@ export interface SigOnlyEventMap {
 
 /** Public TypeScript wire shape for SigOnlyEventType in the signature-client facade. */
 export type SigOnlyEventType = keyof SigOnlyEventMap;
+
+// ─── Versioned signature-record parsing and trust-explicit verification ─────
+
+/** Protocol-specific V2 JSON record returned by the parser. */
+export interface MajikSignatureV2RecordJson extends Json {
+  version: 2;
+  payloadVersion: 1 | 2;
+  signerId: string;
+  keys: StreamingSignerKeyEntryV2[];
+  contentHash: MajikHashV2;
+  contentType?: string | null;
+  timestamp: string;
+  signatures: Array<{ alg: string; signature: string }>;
+  allowlistHash?: MajikHashV2 | null;
+  validUntil?: string | null;
+  versionChainHash?: MajikHashV2 | null;
+  sessionContextHash?: MajikHashV2 | null;
+  policyHash?: MajikHashV2 | null;
+  tsa?: MajikTimestampV2 | null;
+}
+
+/** V1 or V2 record shape, retained without converting one protocol into the other. */
+export type VersionedSignatureRecordJson = MajikSignatureJSON | MajikSignatureV2RecordJson;
+
+/** Parsed record and its declared protocol version; parsing does not authenticate it. */
+export interface VersionedSignatureRecordResult {
+  protocolVersion: 1 | 2;
+  signature: VersionedSignatureRecordJson;
+}
+
+/** V1 fixed-key or V2 algorithm-indexed signer material from an independent trust source. */
+export type VersionedExpectedSignerInput = ExpectedSigner | ExpectedSignerV2;
+
+/** Digest committed by the record: Base64 SHA-256 for V1 or a tagged hash for V2. */
+export type VersionedSignatureDigestInput = string | { alg: string; hash: string };
+
+/** Content verification request. The content is independently loaded and hashed by Rust. */
+export interface VerifyVersionedSignatureArgs {
+  content: FileInput;
+  signature: string;
+  expectedSigner: VersionedExpectedSignerInput;
+  now?: string;
+}
+
+/** Commitment-only request; it does not establish the availability or integrity of original bytes. */
+export interface VerifyVersionedCommitmentArgs {
+  signature: string;
+  expectedSigner: VersionedExpectedSignerInput;
+  now?: string;
+}
+
+/** Digest-commitment request; the digest and signer must be independently established. */
+export interface VerifyVersionedDigestArgs {
+  signature: string;
+  expectedDigest: VersionedSignatureDigestInput;
+  expectedSigner: VersionedExpectedSignerInput;
+  expectedSessionContextHash?: string;
+  now?: string;
+}
+
+/** Full-content verification result for a versioned signature record. */
+export type VersionedRecordVerificationResult =
+  | { protocolVersion: 1; verification: VerificationResult }
+  | { protocolVersion: 2; verification: StreamingVerificationResultV2 };
+
+/** V1 commitment result is explicitly marked as checking the signature commitment only. */
+export interface RevisionCommitmentVerificationV1 extends VerificationResult {
+  commitmentOnly: true;
+}
+
+/** V2 digest result is a signed commitment and does not prove the original bytes were available. */
+export interface RevisionCommitmentVerificationV2 extends StreamingVerificationResultV2 {
+  commitmentOnly: true;
+  revisionVersion?: number | null;
+}
+
+/** Version-specific commitment-only result. */
+export type VersionedCommitmentVerificationResult =
+  | { protocolVersion: 1; verification: RevisionCommitmentVerificationV1 }
+  | { protocolVersion: 2; verification: StreamingVerificationResultV2 };
+
+/** Version-specific independently established digest result. */
+export type VersionedDigestVerificationResult =
+  | { protocolVersion: 1; verification: RevisionCommitmentVerificationV1 }
+  | { protocolVersion: 2; verification: RevisionCommitmentVerificationV2 };
+
+/** Read-only inspection of a V2 file; structural fields do not establish signer identity. */
+export interface InspectV2FileArgs {
+  input: FileInput;
+  mimeType?: string;
+  forceFallback?: boolean;
+}
+
+/** Shared V2 integrity result shape. */
+export interface IntegrityResultV2 extends Json {
+  valid: boolean;
+  reason?: string | null;
+}
+
+/** Issuer-policy verification details in a V2 envelope. */
+export interface PolicyIntegrityV2 extends Json {
+  valid: boolean;
+  policyVersion?: number | null;
+  issuerSignerId?: string | null;
+  issuerAlgorithms?: KeyId[] | null;
+  reason?: string | null;
+}
+
+/** A signer represented in a V2 envelope's expected/signed/pending view. */
+export interface SignatoryInfoV2 {
+  signerId: string;
+  keys: StreamingSignerKeyEntryV2[];
+  hasSigned: boolean;
+  signedAt?: string | null;
+}
+
+/** Complete expected/signed/pending breakdown for a V2 envelope. */
+export interface SignatoriesResultV2 {
+  all: SignatoryInfoV2[];
+  signed: SignatoryInfoV2[];
+  pending: SignatoryInfoV2[];
+}
+
+/** Structural V2 seal metadata; this is distinct from seal-integrity verification. */
+export interface SealInfoV2 {
+  valid: boolean;
+  hash: MajikHashV2;
+  timestamp: string;
+  sealedBy: string;
+}
+
+/** Typed summary returned by the V2 envelope inspection API. */
+export interface EnvelopeInfoV2 {
+  isMultiSig: boolean;
+  hasMultipleSignatories: boolean;
+  isSealed: boolean;
+  sealInfo: SealInfoV2 | null;
+  issuer: SignatoryInfoV2 | null;
+  signatories: SignatoriesResultV2 | null;
+  allowlist: ExpectedSignerV2[] | null;
+  signatureCount: number;
+  policyIntegrity: PolicyIntegrityV2;
+  versionChainIntegrity: IntegrityResultV2;
+  sealIntegrity: IntegrityResultV2;
+}
+
+/** Complete V2 inspection response, including separately reported seal integrity. */
+export interface VersionedV2FileInspection {
+  protocolVersion: 2;
+  envelope: MajikSignatureV2EnvelopeJson | null;
+  envelopeInfo: EnvelopeInfoV2 | null;
+  allowlist: ExpectedSignerV2[] | null;
+  signatories: SignatoriesResultV2 | null;
+  allSignatories: SignatoriesResultV2 | null;
+  issuer: SignatoryInfoV2 | null;
+  chainAnchors: ChainAnchorV2[];
+  signatures: MajikSignatureV2RecordJson[];
+  status: {
+    multiSig: boolean;
+    hasSignature: boolean;
+    signed: boolean;
+    sealed: boolean;
+  };
+  sealInfo: SealInfoV2 | null;
+  sealIntegrity: IntegrityResultV2;
+}
+
+/** V2 envelope sealing request. */
+export interface SealV2FileArgs {
+  input: FileInput;
+  sealedBy: string;
+  timestamp?: string;
+  mimeType?: string;
+  forceFallback?: boolean;
+  hashAlgorithm?: string;
+  output?: OutputTarget;
+}
+
+/** Result of sealing a V2 file. */
+export interface SealedV2FileResult {
+  file: BytesOutput;
+  envelope: MajikSignatureV2EnvelopeJson;
+  handler: string;
+  mimeType: string;
+}
+
+/** V2 external chain anchor record used only after a transaction is confirmed externally. */
+export interface ChainAnchorV2 {
+  version: number;
+  id: string;
+  chain: string;
+  network: string;
+  digest: { alg: string; hash: string };
+  memo: string;
+  txSignature: string;
+  slot?: number | null;
+  blockTime?: number | null;
+  confirmedAt?: string | null;
+  status: string;
+}
+
+export interface V2FileInputOptions {
+  input: FileInput;
+  mimeType?: string;
+  forceFallback?: boolean;
+}
+
+export interface CanAnchorV2FileArgs extends V2FileInputOptions {}
+export interface RegisterV2ChainAnchorArgs extends V2FileInputOptions {
+  anchor: ChainAnchorV2;
+  output?: OutputTarget;
+}
+export interface StripV2SignatureArgs extends V2FileInputOptions { output?: OutputTarget; }
+export interface ExtractV2SignaturesArgs extends V2FileInputOptions {}
+
+export interface VerifyV2FileChainArgs extends V2FileInputOptions {
+  expectedSigners?: ExpectedSignerV2[];
+  allowEmbeddedSigners?: boolean;
+  now?: string;
+}
+export interface VerifyV2DetachedChainArgs extends VerifyV2FileChainArgs { envelope: FileInput; }
+export interface VerifyV2FileRevisionsArgs extends Omit<VerifyV2FileChainArgs, "input"> {
+  finalFile: FileInput;
+  revisions?: FileInput[];
+}
+export interface VerifyV2DetachedRevisionsArgs extends VerifyV2FileRevisionsArgs { envelope: FileInput; }
+export interface VerifyV2FileOrderArgs extends VerifyV2FileChainArgs {
+  expectedOrder: ExpectedSignerV2[];
+  strict?: boolean;
+  trustedTsaSigners?: ExpectedSignerV2[];
+}
+export interface VerifyV2DetachedOrderArgs extends VerifyV2FileOrderArgs { envelope: FileInput; }
+
+/** Historical V2 signature result when only its signed commitment is checked. */
+export interface RevisionCommitmentVerificationResultV2 extends StreamingVerificationResultV2 {
+  commitmentOnly: boolean;
+  revisionVersion?: number | null;
+}
+
+/** Archive-assisted result for one historical revision entry. */
+export interface V2RevisionCheckResult {
+  version: number;
+  status: "verified" | "unmatched" | "chain_broken" | "signature_invalid";
+  signerId?: string | null;
+  reason?: string | null;
+  contentHash?: MajikHashV2 | null;
+  keySource?: string | null;
+}
+
+/** Embedded or detached V2 revision-chain verification result. */
+export interface V2FileChainVerificationResult extends Json {
+  latest: StreamingVerificationResultV2;
+  history: RevisionCommitmentVerificationResultV2[];
+  chainValid: boolean;
+  policyIntegrity: PolicyIntegrityV2;
+  versionChainIntegrity: IntegrityResultV2;
+  sealIntegrity: IntegrityResultV2;
+}
+
+/** Complete archive-assisted V2 revision-set verification result. */
+export interface V2RevisionSetVerificationResult extends Json {
+  version: number;
+  allValid: boolean;
+  isCompleteSet: boolean;
+  results: V2RevisionCheckResult[];
+  policyIntegrity: PolicyIntegrityV2;
+  versionChainIntegrity: IntegrityResultV2;
+  sealIntegrity: IntegrityResultV2;
+}
+
+/** One signer position in a V2 chronological-order verification. */
+export interface V2SignerOrderStatus {
+  signerId: string;
+  expectedPosition: number;
+  hasSigned: boolean;
+  valid?: boolean | null;
+  reason?: string | null;
+  effectiveTimestamp?: string | null;
+  timestampSource?: "tsa" | "self-reported" | null;
+}
+
+export interface V2OrderViolation {
+  earlier: string;
+  later: string;
+  earlierTimestamp: string;
+  laterTimestamp: string;
+}
+
+export interface V2SoftTieWarning {
+  a: string;
+  b: string;
+  timestamp: string;
+}
+
+/** Complete V2 chronological signing-order result. */
+export interface V2SignatureOrderResult extends Json {
+  valid: boolean;
+  allExpectedSigned: boolean;
+  allValid: boolean;
+  orderRespected: boolean;
+  strict: boolean;
+  unexpectedSigners: string[];
+  pendingSigners: string[];
+  invalidSigners: string[];
+  violations: V2OrderViolation[];
+  softTieWarnings: V2SoftTieWarning[];
+  usesUnattestedTimestamp: boolean;
+  untrustedTsaSigners: string[];
+  signers: V2SignerOrderStatus[];
+  integrityValid: boolean;
+  fileContentValid: boolean;
+  latestKeySource: string;
+  envelopeSignaturesValid: boolean;
+  invalidEnvelopeSigners: string[];
+  reason?: string | null;
+}
+export interface V2AnchorRegistrationResult {
+  file: BytesOutput;
+  handler: string;
+  mimeType: string;
+}
+
+// ─── 2.3.2 remaining buffered V2 workflows ──────────────────────────────────
+
+/** An algorithm-tagged V2 digest. The hash is lowercase hexadecimal in canonical JSON. */
+export interface MajikHashV2 {
+  alg: string;
+  hash: string;
+}
+
+/** Scope of the digest attested by a V2 timestamp authority. */
+export type TsaDigestScopeV2 = "content" | "signature";
+
+/** V2 TSA digest descriptor. */
+export interface TsaDigestV2 extends MajikHashV2 {
+  scope?: TsaDigestScopeV2 | null;
+}
+
+/** Stable V2 timestamp-authority identity. */
+export interface TsaIdentityV2 {
+  id: string;
+  signerFingerprint: string;
+}
+
+/** Signed V2 timestamp payload. */
+export interface MajikTsaPayloadV2 {
+  digest: TsaDigestV2;
+  nonce: string;
+  timestamp: string;
+  tsa: TsaIdentityV2;
+}
+
+/** V2 TSA token attached to a signature record or returned by the TSA signing API. */
+export interface MajikTimestampV2 extends MajikTimestamp {
+  version: 2;
+  payloadVersion: 1 | 2;
+  id: string;
+  payload: MajikTsaPayloadV2;
+  signature: MajikSignatureV2RecordJson;
+}
+
+/** Request to have a timestamp authority sign a V2 digest. */
+export interface MajikTsaRequestV2 {
+  digest: TsaDigestV2;
+}
+
+/** V2 TSA verification keeps cryptographic validity and independent trust separate. */
+export interface TsaVerificationResultV2 {
+  valid: boolean;
+  trusted: boolean;
+  tsaId?: string | null;
+  signerId?: string | null;
+  timestamp?: string | null;
+  digest?: TsaDigestV2 | null;
+  reason?: string | null;
+}
+
+/** Optional V2 timestamp issuance settings. */
+export interface SignTsaOptionsV2 {
+  timestamp?: string;
+  nonce?: string;
+  id?: string;
+  algorithms?: KeyId[];
+  hashAlgorithm?: string;
+}
+
+/** Caller-supplied authoritative SignRoom context committed into the V2 participant record. */
+export interface MajikSessionSigningContext {
+  sessionId: string;
+  challengeId: string;
+  policyHash: string;
+}
+
+/** Session signing arguments for the buffered V2 SignRoom operation. */
+export interface SignSessionFileV2Args {
+  input: FileInput;
+  output?: OutputTarget;
+  envelopeOutput?: OutputTarget;
+  sessionContext: MajikSessionSigningContext;
+  algorithms?: KeyId[];
+  hashAlgorithm?: string;
+  contentType?: string;
+  timestamp?: string;
+  mimeType?: string;
+  validUntil?: string;
+  policy?: StreamingEnvelopePolicyOptionsV2;
+  expectedSigners?: StreamingSignerRefV2[];
+  existingEnvelope?: FileInput;
+  fileVersion?: StreamingFileVersionV2Input;
+  message?: string;
+  tsa?: MajikTimestampV2;
+  trustedTsaSigner?: StreamingSignerRefV2;
+  context?: Ctx;
+}
+
+/** Result of producing a detached V2 SignRoom participant signature. */
+export interface SessionSignedV2 {
+  protocolVersion: 2;
+  file: BytesOutput;
+  envelopeFile: BytesOutput;
+  envelope: Json;
+  signature: MajikSignatureV2RecordJson;
+  handler: string;
+  mimeType: string;
+  sessionContextHash: MajikHashV2;
+}
+
+/** Authoritative session verification inputs from the server/session store. */
+export interface VerifySessionFileV2Args {
+  input: FileInput;
+  envelope: FileInput;
+  expectedSessionContexts: Record<string, MajikSessionSigningContext>;
+  expectedSignerPublicKeys: Record<string, StreamingSignerRefV2>;
+  mimeType?: string;
+  now?: string;
+  trustedTsaPublicKeys?: StreamingSignerRefV2;
+  requireTsa?: boolean;
+  requireTrustedTsa?: boolean;
+  context?: Ctx;
+}
+
+/** Session verification separates participant signature results from TSA and envelope integrity. */
+export interface SessionFileVerificationResultV2 {
+  protocolVersion: 2;
+  valid: boolean;
+  results: StreamingVerificationResultV2[];
+  tsaResults: Array<{
+    signerId: string;
+    present: boolean;
+    valid: boolean;
+    trusted: boolean;
+    reason?: string | null;
+  }>;
+  policyIntegrity: PolicyIntegrityV2;
+  versionChainIntegrity: IntegrityResultV2;
+  sealIntegrity: IntegrityResultV2;
+  reason?: string | null;
+}
+
+/** Arguments for issuing an independently signed V2 TSA token. */
+export interface SignTsaV2Args {
+  request: MajikTsaRequestV2;
+  identity: TsaIdentityV2;
+  options?: SignTsaOptionsV2;
+  context?: Ctx;
+}
+
+/** Arguments for verifying a V2 TSA signature record. */
+export interface VerifyTsaV2Args {
+  signature: string;
+  trustedTsaSigner?: StreamingSignerRefV2;
+}
+
+/** Buffered embedded batch options; detached-only TSA attachment is intentionally excluded. */
+export type BatchEmbeddedSignV2Options = Omit<
+  VersionedFileSigningV2Options,
+  "tsa" | "trustedTsaSigner"
+>;
+
+/** One file participating in a version-aware embedded batch-sign request. */
+export interface BatchEmbeddedSignItemV2 {
+  input: FileInput;
+  output?: OutputTarget;
+  options?: BatchEmbeddedSignV2Options;
+}
+
+/** V2 embedded batch signing uses the same signing profile/options for each item. */
+export interface BatchEmbeddedSignArgsV2 {
+  files: BatchEmbeddedSignItemV2[];
+  context?: Ctx;
+}
+
+export interface BatchEmbeddedSignItemResultV2 {
+  index: number;
+  ok: boolean;
+  error?: string;
+  file?: BytesOutput;
+  signature?: MajikSignatureV2RecordJson;
+  serialized?: string;
+  handler?: string;
+  mimeType?: string;
+}
+
+export interface BatchEmbeddedSignResultV2 {
+  protocolVersion: 2;
+  results: BatchEmbeddedSignItemResultV2[];
+}
+
+/** Per-file input for mixed V1/V2 verification; each file is independently dispatched. */
+export interface MixedBatchVerifyFileV2 {
+  input: FileInput;
+  mimeType?: string;
+}
+
+export interface MixedBatchVerifyArgsV2 {
+  files: MixedBatchVerifyFileV2[];
+  expectedSignerV1?: ExpectedSigner;
+  expectedSignersV2?: StreamingSignerRefV2[];
+  allowEmbeddedSigners?: boolean;
+  expectedSignerId?: string;
+  now?: string;
+  forceFallback?: boolean;
+  context?: Ctx;
+}
+
+export interface MixedBatchVerifyItemResultV2 {
+  index: number;
+  protocolVersion?: 1 | 2 | null;
+  ok: boolean;
+  verification?: VerifyResult | VersionedV2FileVerification;
+  mimeType?: string;
+  handler?: string;
+  error?: string;
+}
+
+export interface MixedBatchVerifyResultV2 {
+  protocol: "mixed-v1-v2";
+  results: MixedBatchVerifyItemResultV2[];
+}
+
+/** Detached batch file input used for V2 MJKSMAP or separate MJKSIG output. */
+export interface DetachedMapFileV2 {
+  path: string;
+  input: FileInput;
+  mimeType?: string;
+}
+
+export interface SignBatchDetachedV2Options {
+  mode?: "map" | "separate";
+  continueOnError?: boolean;
+  algorithms?: KeyId[];
+  hashAlgorithm?: string;
+  sessionContextHash?: MajikHashV2;
+  contentType?: string;
+  timestamp?: string;
+  validUntil?: string;
+  policy?: StreamingEnvelopePolicyOptionsV2;
+  expectedSigners?: StreamingSignerRefV2[];
+  message?: string;
+  mimeType?: string;
+  forceFallback?: boolean;
+}
+
+export interface SignBatchDetachedV2Args {
+  files: DetachedMapFileV2[];
+  options?: SignBatchDetachedV2Options;
+  mapOutput?: OutputTarget;
+  outputDirectory?: string;
+  overwrite?: boolean;
+  context?: Ctx;
+}
+
+export interface MajikSignatureV2PolicyJson {
+  version: number;
+  issuerSignerId: string;
+  signers: StreamingEnvelopeSignerRuleV2;
+  algorithms: StreamingEnvelopeAlgorithmRuleV2;
+}
+
+export interface MajikSignatureV2SealJson {
+  hash: MajikHashV2;
+  timestamp: string;
+  sealedBy: string;
+  payloadVersion: 1 | 2;
+}
+
+export interface MajikSignatureV2FileVersionJson {
+  hashVersion: 1 | 2;
+  version: number;
+  timestamp: string;
+  contentHash: MajikHashV2;
+  previousVersionHash?: MajikHashV2 | null;
+  createdBy?: string | null;
+  message?: string | null;
+}
+
+export interface MajikSignatureV2EnvelopeJson extends Json {
+  version: 2;
+  alg: KeyId[];
+  policy?: MajikSignatureV2PolicyJson | null;
+  signatures: MajikSignatureV2RecordJson[];
+  seal?: MajikSignatureV2SealJson | null;
+  chainAnchors?: ChainAnchorV2[] | null;
+  fileVersions?: MajikSignatureV2FileVersionJson[] | null;
+}
+
+export interface MjksMapV2Entry {
+  path: string;
+  contentHash: MajikHashV2;
+  size?: number | null;
+  mimeType?: string | null;
+  envelope: MajikSignatureV2EnvelopeJson;
+}
+
+/** Caller-provided schema-V2 manifest input; the implementation derives the root hash when omitted. */
+export interface MjksMapV2Input {
+  version: 2;
+  createdAt: string;
+  entries: MjksMapV2Entry[];
+  hash?: MajikHashV2;
+}
+
+/** Canonical logical MJKSMAP manifest returned by native verification/signing operations. */
+export interface MjksMapV2JSON extends MjksMapV2Input {
+  hash: MajikHashV2;
+}
+
+export interface BatchSignFailureV2 {
+  path: string;
+  error: string;
+}
+
+export interface SeparateSignatureV2 {
+  path: string;
+  file: BytesOutput;
+}
+
+export type SignBatchDetachedV2Result =
+  | {
+      protocolVersion: 2;
+      mode: "map";
+      map: MjksMapV2JSON;
+      mapFile: BytesOutput;
+      failures: BatchSignFailureV2[];
+    }
+  | {
+      protocolVersion: 2;
+      mode: "separate";
+      signatures: SeparateSignatureV2[];
+      failures: BatchSignFailureV2[];
+    };
+
+export interface VerifyFilesFromV2MjksMapArgs {
+  map: MjksMapV2Input;
+  files: DetachedMapFileV2[];
+  expectedSigners?: StreamingSignerRefV2[];
+  allowEmbeddedSigners?: boolean;
+  expectedSignerId?: string;
+  now?: string;
+  requireAllPresent?: boolean;
+  mimeType?: string;
+  forceFallback?: boolean;
+}
+
+export type MjksMapFileStatusV2 = "verified" | "invalid" | "tampered" | "not_in_map";
+
+export interface MjksMapFileVerificationV2 {
+  path: string;
+  status: MjksMapFileStatusV2;
+  verification?: VersionedV2FileVerification | null;
+  reason?: string | null;
+  relocatedFrom?: string | null;
+}
+
+export interface VerifyFilesFromV2MjksMapResult {
+  protocolVersion: 2;
+  map: MjksMapV2JSON;
+  results: MjksMapFileVerificationV2[];
+  summary: {
+    total: number;
+    verified: number;
+    invalid: number;
+    tampered: number;
+    notInMap: number;
+    allValid: boolean;
+  };
+}
+
+/** Feature/version handshake returned by the Tauri plugin before the facade is marked open. */
+export interface PluginContractInfo {
+  apiVersion: string;
+  contractVersion: string;
+  commandCount: number;
+  features: string[];
+}
+
+/** One V2 signature verification annotated with its source and revision semantics. */
+export interface VersionedV2SignerVerification {
+  verification: StreamingVerificationResultV2;
+  keySource: "caller" | "embedded";
+  handler: string;
+  commitmentOnly: boolean;
+  revisionVersion?: number | null;
+}
+
+/** Typed aggregate V2 embedded-file verification result returned by the Rust IPC adapter. */
+export interface VersionedV2FileVerification {
+  valid: boolean;
+  revisionAware: boolean;
+  fileContentValid: boolean;
+  results: VersionedV2SignerVerification[];
+  envelope?: Json | null;
+  handler: string;
+  mimeType: string;
+  policyIntegrity: Json;
+  versionChainIntegrity: Json;
+  sealIntegrity: Json;
+  reason?: string | null;
+}
+
+/** V1 or V2 file verification. The verification detail shape is protocol-specific. */
+export type VersionedFileVerifyResult =
+  | { protocolVersion: 1; valid: boolean; verification: VerifyResult }
+  | { protocolVersion: 2; valid: boolean; verification: VersionedV2FileVerification };

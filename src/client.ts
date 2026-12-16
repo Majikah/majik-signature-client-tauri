@@ -121,8 +121,59 @@ import type {
   VersionedDetachedSignedFile,
   VersionedVerifyFileArgs,
   VersionedFileVerifyResult,
+  PluginContractInfo,
+  BatchEmbeddedSignArgsV2,
+  BatchEmbeddedSignResultV2,
+  MixedBatchVerifyArgsV2,
+  MixedBatchVerifyResultV2,
+  SignSessionFileV2Args,
+  SessionSignedV2,
+  VerifySessionFileV2Args,
+  SessionFileVerificationResultV2,
+  SignTsaV2Args,
+  VerifyTsaV2Args,
+  TsaVerificationResultV2,
+  MajikTimestampV2,
+  MajikSessionSigningContext,
+  MajikTsaRequestV2,
+  TsaIdentityV2,
+  SignBatchDetachedV2Args,
+  SignBatchDetachedV2Result,
+  VerifyFilesFromV2MjksMapArgs,
+  VerifyFilesFromV2MjksMapResult,
   VerifyTextArgs,
 } from "./types.js";
+
+import type {
+  VersionedSignatureRecordResult,
+  MajikSignatureV2RecordJson,
+  VerifyVersionedSignatureArgs,
+  VerifyVersionedCommitmentArgs,
+  VerifyVersionedDigestArgs,
+  VersionedRecordVerificationResult,
+  VersionedCommitmentVerificationResult,
+  VersionedDigestVerificationResult,
+  InspectV2FileArgs,
+  VersionedV2FileInspection,
+  SealV2FileArgs,
+  SealedV2FileResult,
+  ChainAnchorV2,
+  CanAnchorV2FileArgs,
+  RegisterV2ChainAnchorArgs,
+  StripV2SignatureArgs,
+  ExtractV2SignaturesArgs,
+  VerifyV2FileChainArgs,
+  VerifyV2DetachedChainArgs,
+  VerifyV2FileRevisionsArgs,
+  VerifyV2DetachedRevisionsArgs,
+  VerifyV2FileOrderArgs,
+  VerifyV2DetachedOrderArgs,
+  V2FileChainVerificationResult,
+  V2RevisionSetVerificationResult,
+  V2SignatureOrderResult,
+  V2AnchorRegistrationResult,
+} from "./types.js";
+
 
 /** Registered Tauri plugin name used by command invocations. */
 export const SIGNATURE_PLUGIN = "majik-signature-client";
@@ -321,6 +372,252 @@ function validateVersionedProtocolSelection(
   }
 }
 
+
+
+function validateV2SignerRefs(
+  signers: StreamingSignerRefV2[] | undefined,
+  field: string,
+): void {
+  if (signers === undefined) return;
+  if (!Array.isArray(signers) || signers.length > 10_000) {
+    throw new TypeError(field + " must be an array with at most 10000 entries.");
+  }
+  signers.forEach((signer, index) => validateV2SignerRef(signer, field + "[" + index + "]"));
+}
+
+function validateOptionalV2SignerRef(
+  signer: StreamingSignerRefV2 | undefined,
+  field: string,
+): void {
+  if (signer !== undefined) validateV2SignerRef(signer, field);
+}
+
+function validateV2SignerRef(signer: StreamingSignerRefV2, field: string): void {
+  if (!signer || typeof signer !== "object") throw new TypeError(field + " must be a signer reference.");
+  if ("accountId" in signer) {
+    validateBoundedText(signer.accountId, field + ".accountId", 256);
+    if (!signer.accountId.trim()) throw new TypeError(field + ".accountId must not be empty.");
+    return;
+  }
+  if ("contactId" in signer) {
+    validateBoundedText(signer.contactId, field + ".contactId", 256);
+    if (!signer.contactId.trim()) throw new TypeError(field + ".contactId must not be empty.");
+    return;
+  }
+  if (!signer.signerId?.trim() || !Array.isArray(signer.keys) ||
+    signer.keys.length === 0 || signer.keys.length > 32) {
+    throw new TypeError(field + " must contain a signerId and 1 to 32 algorithm-tagged keys.");
+  }
+  validateBoundedText(signer.signerId, field + ".signerId", 256);
+  signer.keys.forEach((key, index) => {
+    validateBoundedText(key.id, field + ".keys[" + index + "].id", 128);
+    validateBoundedText(key.publicKey, field + ".keys[" + index + "].publicKey", 8192);
+  });
+}
+
+function validateSessionContext(context: MajikSessionSigningContext): void {
+  for (const field of ["sessionId", "challengeId", "policyHash"] as const) {
+    validateBoundedText(context?.[field], "sessionContext." + field, 256);
+    if (!context[field].trim()) throw new TypeError("sessionContext." + field + " must not be empty.");
+  }
+}
+
+function validateSessionVerificationTrust(args: VerifySessionFileV2Args): void {
+  const contexts = Object.entries(args.expectedSessionContexts ?? {});
+  const signers = Object.entries(args.expectedSignerPublicKeys ?? {});
+  if (contexts.length === 0 || signers.length === 0) {
+    throw new TypeError("expectedSessionContexts and expectedSignerPublicKeys are required from authoritative session state.");
+  }
+  if (contexts.length > 10_000 || signers.length > 10_000) {
+    throw new TypeError("Session verification accepts at most 10000 participant contexts and signer entries.");
+  }
+  for (const [signerId, context] of contexts) {
+    validateBoundedText(signerId, "expectedSessionContexts key", 256);
+    validateSessionContext(context);
+  }
+  for (const [signerId, signer] of signers) {
+    validateBoundedText(signerId, "expectedSignerPublicKeys key", 256);
+    validateV2SignerRef(signer, "expectedSignerPublicKeys[" + signerId + "]");
+  }
+  validateOptionalV2SignerRef(args.trustedTsaPublicKeys, "trustedTsaPublicKeys");
+  if (args.now !== undefined) validateBoundedText(args.now, "now", 128);
+}
+
+function validateTsaRequestV2(request: MajikTsaRequestV2): void {
+  if (!request?.digest || typeof request.digest.alg !== "string" ||
+    typeof request.digest.hash !== "string") {
+    throw new TypeError("request.digest must contain an algorithm identifier and hash.");
+  }
+  validateBoundedText(request.digest.alg, "request.digest.alg", 128);
+  validateBoundedText(request.digest.hash, "request.digest.hash", 256);
+  if (request.digest.scope !== undefined && request.digest.scope !== null &&
+    request.digest.scope !== "content" && request.digest.scope !== "signature") {
+    throw new TypeError("request.digest.scope must be 'content' or 'signature'.");
+  }
+}
+
+function validateTsaIdentityV2(identity: TsaIdentityV2): void {
+  validateBoundedText(identity?.id, "identity.id", 256);
+  validateBoundedText(identity?.signerFingerprint, "identity.signerFingerprint", 256);
+  if (!identity.id.trim() || !identity.signerFingerprint.trim()) {
+    throw new TypeError("identity.id and identity.signerFingerprint must not be empty.");
+  }
+}
+
+function validateBatchEmbeddedSignArgs(args: BatchEmbeddedSignArgsV2): void {
+  if (!Array.isArray(args.files) || args.files.length === 0 || args.files.length > 10_000) {
+    throw new TypeError("files must contain between 1 and 10000 items.");
+  }
+  let inlineDataBytes = 0;
+  args.files.forEach((file, index) => {
+    validateFileInputMetadata(file.input, "files[" + index + "].input");
+    if (file.options) {
+      const rawOptions = file.options as unknown as Record<string, unknown>;
+      if (rawOptions.tsa !== undefined || rawOptions.trustedTsaSigner !== undefined) {
+        throw new TypeError("TSA attachment is supported only for detached V2 signing, not embedded batch signing.");
+      }
+      validateVersionedFileSignArgs({
+        input: file.input,
+        output: file.output,
+        options: { protocolVersion: 2, v2: file.options },
+      });
+    }
+    if ("data" in file.input) inlineDataBytes += file.input.data.length;
+  });
+  const maxBase64PayloadBytes = Math.ceil((1024 * 1024 * 1024) / 3) * 4;
+  if (inlineDataBytes > maxBase64PayloadBytes) {
+    throw new TypeError("Combined inline file data exceeds the buffered 1 GiB limit.");
+  }
+}
+
+function validateMixedBatchVerifyArgs(args: MixedBatchVerifyArgsV2): void {
+  if (!Array.isArray(args.files) || args.files.length > 10_000) {
+    throw new TypeError("files must contain no more than 10000 items.");
+  }
+  args.files.forEach((file, index) => validateFileInputMetadata(file.input, "files[" + index + "].input"));
+  validateV2SignerRefs(args.expectedSignersV2, "expectedSignersV2");
+  if (args.expectedSignerV1 !== undefined) {
+    if (!args.expectedSignerV1.signerId?.trim() ||
+      !args.expectedSignerV1.edPublicKey?.trim() ||
+      !args.expectedSignerV1.mlDsaPublicKey?.trim()) {
+      throw new TypeError("expectedSignerV1 must provide the V1 signer fingerprint and both public keys.");
+    }
+  }
+  if ((!args.expectedSignerV1 && (!args.expectedSignersV2 || args.expectedSignersV2.length === 0)) &&
+    args.allowEmbeddedSigners !== true) {
+    throw new TypeError("Supply independent V1/V2 signer trust or explicitly set allowEmbeddedSigners to true.");
+  }
+  if (args.now !== undefined) validateBoundedText(args.now, "now", 128);
+}
+
+function validateSignBatchDetachedV2Args(args: SignBatchDetachedV2Args): void {
+  if (!Array.isArray(args.files) || args.files.length === 0 || args.files.length > 10_000) {
+    throw new TypeError("files must contain between 1 and 10000 items.");
+  }
+  args.files.forEach((file, index) => {
+    validateFileInputMetadata(file.input, "files[" + index + "].input");
+    validateBoundedText(file.path, "files[" + index + "].path", 4096);
+    if (!file.path.trim() || file.path.startsWith("/") || file.path.includes("\\") ||
+      file.path.split("/").some((part) => part === ".." || part === "")) {
+      throw new TypeError("files[" + index + "].path must be a safe relative POSIX path.");
+    }
+  });
+  validateV2SignerRefs(args.options?.expectedSigners, "options.expectedSigners");
+  if (args.options?.mode !== undefined && args.options.mode !== "map" && args.options.mode !== "separate") {
+    throw new TypeError("options.mode must be 'map' or 'separate'.");
+  }
+  if (args.outputDirectory !== undefined) validateBoundedText(args.outputDirectory, "outputDirectory", 4096);
+}
+
+function validateVerifyFilesFromV2MjksMapArgs(args: VerifyFilesFromV2MjksMapArgs): void {
+  if (!args.map || args.map.version !== 2 || !Array.isArray(args.map.entries) ||
+    !args.map.hash || typeof args.map.hash.alg !== "string" || typeof args.map.hash.hash !== "string") {
+    throw new TypeError("map must be a schema-V2 MJKSMAP JSON document with entries and a root hash.");
+  }
+  if (!Array.isArray(args.files) || args.files.length > 10_000) {
+    throw new TypeError("files must contain no more than 10000 items.");
+  }
+  args.files.forEach((file, index) => {
+    validateFileInputMetadata(file.input, "files[" + index + "].input");
+    validateBoundedText(file.path, "files[" + index + "].path", 4096);
+  });
+  validateV2SignerRefs(args.expectedSigners, "expectedSigners");
+  if ((!args.expectedSigners || args.expectedSigners.length === 0) && args.allowEmbeddedSigners !== true) {
+    throw new TypeError("Supply independently trusted expectedSigners or explicitly set allowEmbeddedSigners to true.");
+  }
+  if (args.now !== undefined) validateBoundedText(args.now, "now", 128);
+}
+
+function validateV2FileWorkflowInput(input: FileInput, mimeType?: string): void {
+  validateFileInputMetadata(input, "input");
+  if (mimeType !== undefined) validateBoundedText(mimeType, "mimeType", 255);
+}
+
+function validateV2SignerList(
+  signers: ExpectedSignerV2[] | undefined,
+  field: string,
+  allowEmpty: boolean,
+): void {
+  if (signers === undefined) return;
+  if (!Array.isArray(signers) || (!allowEmpty && signers.length === 0) || signers.length > 10_000) {
+    throw new TypeError(field + " must contain " + (allowEmpty ? "0" : "1") + " to 10000 signer descriptors.");
+  }
+  for (let index = 0; index < signers.length; index += 1) {
+    const signer = signers[index];
+    if (!signer || typeof signer.signerId !== "string" || !signer.signerId.trim() ||
+      !Array.isArray(signer.keys) || signer.keys.length === 0 || signer.keys.length > 32) {
+      throw new TypeError(field + "[" + index + "] must include a signerId and 1 to 32 public keys.");
+    }
+  }
+}
+
+function validateV2TrustOptions(
+  expectedSigners?: ExpectedSignerV2[],
+  allowEmbeddedSigners?: boolean,
+  now?: string,
+): void {
+  validateV2SignerList(expectedSigners, "expectedSigners", true);
+  if ((!expectedSigners || expectedSigners.length === 0) && allowEmbeddedSigners !== true) {
+    throw new TypeError("Supply expectedSigners or explicitly set allowEmbeddedSigners to true.");
+  }
+  if (now !== undefined) validateBoundedText(now, "now", 128);
+}
+
+function validateV2RevisionInputs(revisions?: FileInput[]): void {
+  if (revisions === undefined) return;
+  if (!Array.isArray(revisions) || revisions.length > 1000) {
+    throw new TypeError("revisions must contain no more than 1000 FileInput values.");
+  }
+  revisions.forEach((revision, index) => validateFileInputMetadata(revision, "revisions[" + index + "]"));
+}
+
+function validateV2ChainAnchor(anchor: ChainAnchorV2): void {
+  if (!anchor || anchor.version !== 2) throw new TypeError("anchor.version must be 2.");
+  const fields: Array<keyof ChainAnchorV2> = ["id", "chain", "network", "memo", "txSignature", "status"];
+  for (const field of fields) {
+    const value = anchor[field];
+    if (typeof value !== "string") throw new TypeError("anchor." + field + " must be a string.");
+    validateBoundedText(value, "anchor." + field, 4096);
+  }
+  if (!anchor.digest || typeof anchor.digest.alg !== "string" || typeof anchor.digest.hash !== "string") {
+    throw new TypeError("anchor.digest must contain alg and hash.");
+  }
+}
+
+function validateVersionedRecordVerificationArgs(
+  signature: string,
+  expectedSigner: object,
+  now?: string,
+): void {
+  if (!signature?.trim()) throw new TypeError("signature must be a non-empty record.");
+  validateBoundedText(signature, "signature", 16 * 1024 * 1024);
+  if (!expectedSigner || typeof expectedSigner !== "object" ||
+    Object.keys(expectedSigner).length === 0) {
+    throw new TypeError("expectedSigner must contain independently trusted signer material.");
+  }
+  if (now !== undefined) validateBoundedText(now, "now", 128);
+}
+
 function validateVersionedSignTextArgs(args: VersionedSignTextArgs): void {
   if (!args.text?.trim()) throw new TypeError("text must be a non-empty string.");
   validateVersionedProtocolSelection(
@@ -363,7 +660,11 @@ function validateVersionedFileSignArgs(args: VersionedSignFileArgs | VersionedSi
   }
   const v2 = args.options?.v2;
   if (v2) {
-    validateStreamingV2SignOptions(v2);
+    const { trustedTsaSigner, ...streamingCompatibleOptions } = v2;
+    validateStreamingV2SignOptions(
+      streamingCompatibleOptions as StreamingSignV2Options,
+    );
+    validateOptionalV2SignerRef(trustedTsaSigner, "options.v2.trustedTsaSigner");
     if (v2.contentType !== undefined) validateBoundedText(v2.contentType, "options.v2.contentType", 1_024);
     if (v2.timestamp !== undefined) validateBoundedText(v2.timestamp, "options.v2.timestamp", 128);
     if (v2.validUntil !== undefined) validateBoundedText(v2.validUntil, "options.v2.validUntil", 128);
@@ -706,6 +1007,41 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
       const opened = await super.initialize();
       this.lastSigHydrateReport =
         opened.report as unknown as SigHydrateReport | null;
+
+      const contract = await this.invoke<PluginContractInfo>("get_contract_info");
+      const requiredFeatures = [
+        "versioned-record-parse-verify",
+        "v2-inspection-seal",
+        "v2-chain-revision-order",
+        "v2-buffered-batch-sign-verify",
+        "v2-signroom-session",
+        "v2-tsa-sign-verify",
+        "v2-detached-mjksmap",
+        "v2-detached-tsa-attachment",
+        "v2-buffered-session-context",
+      ];
+      const missingFeatures = requiredFeatures.filter(
+        (feature) => !contract.features.includes(feature),
+      );
+      if (
+        contract.apiVersion !== "2.3.2" ||
+        contract.contractVersion !== "2.3.2" ||
+        contract.commandCount !== 198 ||
+        missingFeatures.length > 0
+      ) {
+        throw new Error(
+          "Incompatible Majik Signature native plugin: expected API/contract 2.3.2 " +
+            "with 198 commands; received API " +
+            String(contract.apiVersion) +
+            ", contract " +
+            String(contract.contractVersion) +
+            ", command count " +
+            String(contract.commandCount) +
+            (missingFeatures.length > 0
+              ? ", missing features: " + missingFeatures.join(", ")
+              : ""),
+        );
+      }
       return opened;
     } catch (error) {
       this.unlistenStreamProgress?.();
@@ -1339,6 +1675,261 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     );
   }
 
+
+
+
+  /** Check whether an existing V2 envelope is eligible for an external chain anchor. */
+  canAnchorV2File(args: CanAnchorV2FileArgs): Promise<Json> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    return this.invoke<Json>("can_anchor_v2_file", compact({ args }));
+  }
+
+  /** Register an externally confirmed V2 chain anchor in the file envelope. */
+  registerV2ChainAnchor(args: RegisterV2ChainAnchorArgs): Promise<V2AnchorRegistrationResult> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    validateV2ChainAnchor(args.anchor);
+    return this.invoke<V2AnchorRegistrationResult>("register_v2_chain_anchor", compact({ args }));
+  }
+
+  /** Remove V2 signature metadata while preserving the file payload. */
+  stripV2Signature(args: StripV2SignatureArgs): Promise<BytesOutput> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    return this.invoke<BytesOutput>("strip_v2_signature", compact({ args }));
+  }
+
+  /** Extract V2 per-signer signature records from a file. */
+  extractV2Signatures(args: ExtractV2SignaturesArgs): Promise<MajikSignatureV2RecordJson[]> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    return this.invoke<MajikSignatureV2RecordJson[]>("extract_v2_signatures", compact({ args }));
+  }
+
+  /** Verify the embedded V2 revision chain with independently trusted signer material. */
+  verifyV2FileChain(args: VerifyV2FileChainArgs): Promise<V2FileChainVerificationResult> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    validateV2TrustOptions(args.expectedSigners, args.allowEmbeddedSigners, args.now);
+    return this.invoke<V2FileChainVerificationResult>("verify_v2_file_chain", compact({ args }));
+  }
+
+  /** Verify a detached V2 revision chain with independently trusted signer material. */
+  verifyV2DetachedChain(args: VerifyV2DetachedChainArgs): Promise<V2FileChainVerificationResult> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    validateFileInputMetadata(args.envelope, "envelope");
+    validateV2TrustOptions(args.expectedSigners, args.allowEmbeddedSigners, args.now);
+    return this.invoke<V2FileChainVerificationResult>("verify_v2_detached_chain", compact({ args }));
+  }
+
+  /** Verify archived V2 revisions against an embedded signature chain. */
+  verifyV2FileRevisions(args: VerifyV2FileRevisionsArgs): Promise<V2RevisionSetVerificationResult> {
+    validateFileInputMetadata(args.finalFile, "finalFile");
+    validateV2RevisionInputs(args.revisions);
+    validateV2TrustOptions(args.expectedSigners, args.allowEmbeddedSigners, args.now);
+    return this.invoke<V2RevisionSetVerificationResult>("verify_v2_file_revisions", compact({ args }));
+  }
+
+  /** Verify archived V2 revisions against detached signature evidence. */
+  verifyV2DetachedRevisions(args: VerifyV2DetachedRevisionsArgs): Promise<V2RevisionSetVerificationResult> {
+    validateFileInputMetadata(args.finalFile, "finalFile");
+    validateFileInputMetadata(args.envelope, "envelope");
+    validateV2RevisionInputs(args.revisions);
+    validateV2TrustOptions(args.expectedSigners, args.allowEmbeddedSigners, args.now);
+    return this.invoke<V2RevisionSetVerificationResult>("verify_v2_detached_revisions", compact({ args }));
+  }
+
+  /** Verify chronological V2 signer order against an independently trusted signer sequence. */
+  verifyV2FileOrder(args: VerifyV2FileOrderArgs): Promise<V2SignatureOrderResult> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    validateV2TrustOptions(args.expectedSigners, args.allowEmbeddedSigners, args.now);
+    validateV2SignerList(args.expectedOrder, "expectedOrder", false);
+    validateV2SignerList(args.trustedTsaSigners, "trustedTsaSigners", true);
+    return this.invoke<V2SignatureOrderResult>("verify_v2_file_order", compact({ args }));
+  }
+
+  /** Verify detached V2 signer order against an independently trusted signer sequence. */
+  verifyV2DetachedOrder(args: VerifyV2DetachedOrderArgs): Promise<V2SignatureOrderResult> {
+    validateV2FileWorkflowInput(args.input, args.mimeType);
+    validateFileInputMetadata(args.envelope, "envelope");
+    validateV2TrustOptions(args.expectedSigners, args.allowEmbeddedSigners, args.now);
+    validateV2SignerList(args.expectedOrder, "expectedOrder", false);
+    validateV2SignerList(args.trustedTsaSigners, "trustedTsaSigners", true);
+    return this.invoke<V2SignatureOrderResult>("verify_v2_detached_order", compact({ args }));
+  }
+
+  /** Read the native plugin API/command contract and supported feature set. */
+  getContractInfo(): Promise<PluginContractInfo> {
+    return this.invoke<PluginContractInfo>("get_contract_info");
+  }
+
+  /** Sign multiple embedded V2 files in one native batch request. */
+  batchSignFilesVersioned(args: BatchEmbeddedSignArgsV2): Promise<BatchEmbeddedSignResultV2> {
+    validateBatchEmbeddedSignArgs(args);
+    return this.invoke<BatchEmbeddedSignResultV2>(
+      "batch_sign_files_versioned",
+      compact({ args }),
+    );
+  }
+
+  /** Verify mixed V1/V2 embedded files independently while preserving input order. */
+  batchVerifyFilesVersioned(args: MixedBatchVerifyArgsV2): Promise<MixedBatchVerifyResultV2> {
+    validateMixedBatchVerifyArgs(args);
+    return this.invoke<MixedBatchVerifyResultV2>(
+      "batch_verify_files_versioned",
+      compact({ args }),
+    );
+  }
+
+  /** Sign one buffered detached V2 SignRoom participant record. */
+  signSessionFileV2(args: SignSessionFileV2Args): Promise<SessionSignedV2> {
+    validateFileInputMetadata(args.input, "input");
+    validateSessionContext(args.sessionContext);
+    validateV2SignerRefs(args.expectedSigners, "expectedSigners");
+    validateOptionalV2SignerRef(args.trustedTsaSigner, "trustedTsaSigner");
+    if ((args.tsa === undefined) !== (args.trustedTsaSigner === undefined)) {
+      throw new TypeError("tsa and trustedTsaSigner must be supplied together for V2 session signing.");
+    }
+    if (args.existingEnvelope !== undefined) validateFileInputMetadata(args.existingEnvelope, "existingEnvelope");
+    if (args.output?.path !== undefined) validateBoundedText(args.output.path, "output.path", 4096);
+    if (args.envelopeOutput?.path !== undefined) validateBoundedText(args.envelopeOutput.path, "envelopeOutput.path", 4096);
+    return this.invoke<SessionSignedV2>("sign_session_file_v2", compact({ args }));
+  }
+
+  /** Verify V2 SignRoom signatures against authoritative server-issued session contexts and signer keys. */
+  verifySessionFileV2(args: VerifySessionFileV2Args): Promise<SessionFileVerificationResultV2> {
+    validateFileInputMetadata(args.input, "input");
+    validateFileInputMetadata(args.envelope, "envelope");
+    validateSessionVerificationTrust(args);
+    return this.invoke<SessionFileVerificationResultV2>(
+      "verify_session_file_v2",
+      compact({ args }),
+    );
+  }
+
+  /** Issue a V2 TSA token with a local signing account. */
+  signTsaV2(args: SignTsaV2Args): Promise<MajikTimestampV2> {
+    validateTsaRequestV2(args.request);
+    validateTsaIdentityV2(args.identity);
+    return this.invoke<MajikTimestampV2>("sign_tsa_v2", compact({ args }));
+  }
+
+  /** Verify a V2 TSA token, optionally pinning the TSA to an independent signer reference. */
+  verifyTsaV2(args: VerifyTsaV2Args): Promise<TsaVerificationResultV2> {
+    validateBoundedText(args.signature, "signature", 16 * 1024 * 1024);
+    if (!args.signature.trim()) throw new TypeError("signature must not be empty.");
+    validateOptionalV2SignerRef(args.trustedTsaSigner, "trustedTsaSigner");
+    return this.invoke<TsaVerificationResultV2>("verify_tsa_v2", compact({ args }));
+  }
+
+  /** Sign detached files into one V2 MJKSMAP manifest or individual MJKSIG sidecars. */
+  signBatchDetachedV2(args: SignBatchDetachedV2Args): Promise<SignBatchDetachedV2Result> {
+    validateSignBatchDetachedV2Args(args);
+    return this.invoke<SignBatchDetachedV2Result>("sign_batch_detached_v2", compact({ args }));
+  }
+
+  /** Verify supplied files against a validated V2 MJKSMAP manifest. */
+  verifyFilesFromV2MjksMap(args: VerifyFilesFromV2MjksMapArgs): Promise<VerifyFilesFromV2MjksMapResult> {
+    validateVerifyFilesFromV2MjksMapArgs(args);
+    return this.invoke<VerifyFilesFromV2MjksMapResult>(
+      "verify_files_from_v2_mjksmap",
+      compact({ args }),
+    );
+  }
+
+  /** Inspect V2 envelope metadata, signer state, external anchors and seal integrity. */
+  inspectV2File(args: InspectV2FileArgs): Promise<VersionedV2FileInspection> {
+    validateFileInputMetadata(args.input, "input");
+    if (args.mimeType !== undefined) validateBoundedText(args.mimeType, "mimeType", 255);
+    return this.invoke<VersionedV2FileInspection>("inspect_v2_file", compact({ args }));
+  }
+
+  /** Add a V2 integrity seal to an existing V2 file. */
+  sealV2File(args: SealV2FileArgs): Promise<SealedV2FileResult> {
+    validateFileInputMetadata(args.input, "input");
+    validateBoundedText(args.sealedBy, "sealedBy", 256);
+    if (!args.sealedBy.trim()) throw new TypeError("sealedBy must not be empty.");
+    if (args.timestamp !== undefined) validateBoundedText(args.timestamp, "timestamp", 128);
+    if (args.mimeType !== undefined) validateBoundedText(args.mimeType, "mimeType", 255);
+    if (args.hashAlgorithm !== undefined) validateBoundedText(args.hashAlgorithm, "hashAlgorithm", 128);
+    if (args.forceFallback !== undefined && typeof args.forceFallback !== "boolean") {
+      throw new TypeError("forceFallback must be a boolean.");
+    }
+    return this.invoke<SealedV2FileResult>("seal_v2_file", compact({ args }));
+  }
+
+  /** Parse a raw JSON or canonical Base64 V1/V2 record without authenticating it. */
+  parseVersionedSignature(input: string): Promise<VersionedSignatureRecordResult> {
+    if (!input?.trim()) throw new TypeError("input must be a non-empty signature record.");
+    validateBoundedText(input, "input", 16 * 1024 * 1024);
+    return this.invoke<VersionedSignatureRecordResult>(
+      "parse_versioned_signature",
+      compact({ input }),
+    );
+  }
+
+  /** Parse the canonical Base64 serialization of a V1/V2 record. */
+  deserializeVersionedSignature(serialized: string): Promise<VersionedSignatureRecordResult> {
+    if (!serialized?.trim()) throw new TypeError("serialized must be a non-empty signature record.");
+    validateBoundedText(serialized, "serialized", 16 * 1024 * 1024);
+    return this.invoke<VersionedSignatureRecordResult>(
+      "deserialize_versioned_signature",
+      compact({ serialized }),
+    );
+  }
+
+  /** Parse a bounded CBOR record from a path or small inline FileInput. */
+  parseVersionedSignatureCbor(input: FileInput): Promise<VersionedSignatureRecordResult> {
+    if (!input || typeof input !== "object") {
+      throw new TypeError("input must be a FileInput object.");
+    }
+    return this.invoke<VersionedSignatureRecordResult>(
+      "parse_versioned_signature_cbor",
+      compact({ input }),
+    );
+  }
+
+  /** Verify original content bytes using independently trusted expected-signer material. */
+  verifyVersionedSignature(
+    args: VerifyVersionedSignatureArgs,
+  ): Promise<VersionedRecordVerificationResult> {
+    validateVersionedRecordVerificationArgs(args.signature, args.expectedSigner, args.now);
+    if (!args.content || typeof args.content !== "object") {
+      throw new TypeError("content must be a FileInput object.");
+    }
+    return this.invoke<VersionedRecordVerificationResult>(
+      "verify_versioned_signature",
+      compact({ args }),
+    );
+  }
+
+  /** Verify the signed commitment only; this does not verify original content bytes. */
+  verifyVersionedCommitment(
+    args: VerifyVersionedCommitmentArgs,
+  ): Promise<VersionedCommitmentVerificationResult> {
+    validateVersionedRecordVerificationArgs(args.signature, args.expectedSigner, args.now);
+    return this.invoke<VersionedCommitmentVerificationResult>(
+      "verify_versioned_commitment",
+      compact({ args }),
+    );
+  }
+
+  /** Verify a digest independently established by the caller against a signed commitment. */
+  verifyVersionedDigest(
+    args: VerifyVersionedDigestArgs,
+  ): Promise<VersionedDigestVerificationResult> {
+    validateVersionedRecordVerificationArgs(args.signature, args.expectedSigner, args.now);
+    if (typeof args.expectedDigest !== "string" &&
+      (!args.expectedDigest || typeof args.expectedDigest !== "object" ||
+        typeof args.expectedDigest.alg !== "string" ||
+        typeof args.expectedDigest.hash !== "string")) {
+      throw new TypeError("expectedDigest must be a Base64 digest or tagged { alg, hash } value.");
+    }
+    if (args.expectedSessionContextHash !== undefined) {
+      validateBoundedText(args.expectedSessionContextHash, "expectedSessionContextHash", 256);
+    }
+    return this.invoke<VersionedDigestVerificationResult>(
+      "verify_versioned_digest",
+      compact({ args }),
+    );
+  }
+
 /** Sign text using V2 by default or an explicit V1 compatibility override. */
   signTextVersioned(args: VersionedSignTextArgs): Promise<VersionedSignTextResult> {
     validateVersionedSignTextArgs(args);
@@ -1623,12 +2214,60 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
 /** Sign a buffered file using V2 by default or an explicit V1 override. */
   signFileVersioned(args: VersionedSignFileArgs): Promise<VersionedSignedFile> {
     validateVersionedFileSignArgs(args);
+    const v2Options = args.options?.v2;
+    if (v2Options?.tsa !== undefined || v2Options?.trustedTsaSigner !== undefined) {
+      throw new TypeError("TSA attachment is supported only for detached V2 signing.");
+    }
+    if (v2Options?.sessionContextHash !== undefined) {
+      if (args.options?.protocolVersion === 1 || args.options?.v1 !== undefined) {
+        throw new TypeError("sessionContextHash is supported only for V2 embedded signing.");
+      }
+      return this.invoke<VersionedSignedFile>(
+        "sign_file_versioned_with_session_context",
+        compact({
+          args: {
+            input: args.input,
+            output: args.output,
+            options: v2Options,
+            context: args.ctx,
+          },
+        }),
+      );
+    }
     return this.invoke<VersionedSignedFile>("sign_file_versioned", compact({ args }));
   }
 
 /** Sign a buffered file into a detached V1/V2 MJKSIG envelope. V2 is the default. */
   signFileDetachedVersioned(args: VersionedSignDetachedFileArgs): Promise<VersionedDetachedSignedFile> {
     validateVersionedFileSignArgs(args);
+    const requestedVersion = args.options?.protocolVersion ?? (args.options?.v1 ? 1 : 2);
+    const v2Options = args.options?.v2;
+    if (v2Options?.tsa !== undefined || v2Options?.sessionContextHash !== undefined) {
+      if (requestedVersion !== 2 || args.options?.v1 !== undefined) {
+        throw new TypeError("V2 TSA tokens can only be attached to V2 detached signatures.");
+      }
+      if (v2Options.tsa !== undefined && v2Options.trustedTsaSigner === undefined) {
+        throw new TypeError("trustedTsaSigner is required when a V2 TSA token is attached.");
+      }
+      if (v2Options.tsa === undefined && v2Options.trustedTsaSigner !== undefined) {
+        throw new TypeError("A trusted TSA signer cannot be supplied without a V2 TSA token.");
+      }
+      const { tsa, trustedTsaSigner, ...options } = v2Options;
+      return this.invoke<VersionedDetachedSignedFile>(
+        "sign_file_detached_versioned_with_tsa",
+        compact({
+          args: {
+            input: args.input,
+            output: args.output,
+            strippedOutput: args.strippedOutput,
+            options,
+            tsa,
+            trustedTsaSigner,
+            context: args.ctx,
+          },
+        }),
+      );
+    }
     return this.invoke<VersionedDetachedSignedFile>(
       "sign_file_detached_versioned",
       compact({ args }),

@@ -21,6 +21,24 @@ class FakeTransport implements Transport {
         snapshot: { accounts: [], activeAccountId: null, status: [] },
       } as T;
     }
+    if (command === "get_contract_info") {
+      return {
+        apiVersion: "2.3.2",
+        contractVersion: "2.3.2",
+        commandCount: 198,
+        features: [
+          "versioned-record-parse-verify",
+          "v2-inspection-seal",
+          "v2-chain-revision-order",
+          "v2-buffered-batch-sign-verify",
+          "v2-signroom-session",
+          "v2-tsa-sign-verify",
+          "v2-detached-mjksmap",
+          "v2-detached-tsa-attachment",
+          "v2-buffered-session-context",
+        ],
+      } as T;
+    }
     return undefined as T;
   }
 
@@ -90,7 +108,7 @@ describe("native-path streaming facade", () => {
     await client.verifyFileDetachedStream(detachedVerifyArgs);
     await client.cancelStream("op-embedded");
 
-    expect(transport.calls.filter((call) => call.command !== "open_session")).toEqual([
+    expect(transport.calls.filter((call) => call.command !== "open_session" && call.command !== "get_contract_info")).toEqual([
       { command: "sign_file_embedded_stream", args: { args: signArgs } },
       { command: "sign_file_detached_stream", args: { args: detachedArgs } },
       {
@@ -141,7 +159,7 @@ describe("native-path streaming facade", () => {
     await client.signFileEmbeddedStream(signArgs);
     await client.verifyFileEmbeddedStream(verifyArgs);
 
-    expect(transport.calls.filter((call) => call.command !== "open_session")).toEqual([
+    expect(transport.calls.filter((call) => call.command !== "open_session" && call.command !== "get_contract_info")).toEqual([
       { command: "sign_file_embedded_stream", args: { args: signArgs } },
       { command: "verify_file_embedded_stream", args: { args: verifyArgs } },
     ]);
@@ -188,7 +206,7 @@ describe("native-path streaming facade", () => {
     await client.getSystemProfile();
     await client.getRecommendedStreamingConfig();
 
-    expect(transport.calls.filter((call) => call.command !== "open_session")).toEqual([
+    expect(transport.calls.filter((call) => call.command !== "open_session" && call.command !== "get_contract_info")).toEqual([
       { command: "get_system_profile", args: undefined },
       { command: "get_recommended_streaming_config", args: undefined },
     ]);
@@ -267,7 +285,7 @@ describe("native-path streaming facade", () => {
       streaming: { chunkSize: 2 * 1024 * 1024 },
     });
 
-    expect(transport.calls.filter((call) => call.command !== "open_session")).toEqual([
+    expect(transport.calls.filter((call) => call.command !== "open_session" && call.command !== "get_contract_info")).toEqual([
       {
         command: "sign_batch_detached_paths_stream",
         args: {
@@ -343,7 +361,7 @@ describe("native-path streaming facade", () => {
     await client.signBatchDetachedPathsStreamV2(batchSign);
     await client.verifyV2MjksMapPathsStream(batchVerify);
 
-    expect(transport.calls.filter((call) => call.command !== "open_session")).toEqual([
+    expect(transport.calls.filter((call) => call.command !== "open_session" && call.command !== "get_contract_info")).toEqual([
       { command: "sign_file_embedded_stream_with_prior_v2", args: { args: embeddedRevision } },
       { command: "sign_file_detached_stream_with_prior_v2", args: { args: detachedRevision } },
       { command: "sign_batch_detached_paths_stream_v2", args: { args: batchSign } },
