@@ -342,7 +342,7 @@ export interface VersionedSignedFile {
   protocolVersion: 1 | 2;
   handler: string;
   mimeType: string;
-  envelope?: MajikSignatureV2EnvelopeJson | Json;
+  envelope?: MajikSignatureV2EnvelopeJson;
 }
 
 /** Version-aware detached signing result. */
