@@ -21,6 +21,23 @@ class FakeTransport implements Transport {
         snapshot: { accounts: [], activeAccountId: null, status: [] },
       } as T;
     }
+    if (command === "get_contract_info") {
+      return {
+        apiVersion: "2.3.2",
+        contractVersion: "2.3.2",
+        commandCount: 197,
+        features: [
+          "versioned-record-parse-verify",
+          "v2-inspection-seal",
+          "v2-chain-revision-order",
+          "v2-buffered-batch-sign-verify",
+          "v2-signroom-session",
+          "v2-tsa-sign-verify",
+          "v2-detached-mjksmap",
+          "v2-detached-tsa-attachment",
+        ],
+      } as T;
+    }
     return undefined as T;
   }
 
@@ -90,7 +107,7 @@ describe("native-path streaming facade", () => {
     await client.verifyFileDetachedStream(detachedVerifyArgs);
     await client.cancelStream("op-embedded");
 
-    expect(transport.calls.filter((call) => call.command !== "open_session")).toEqual([
+    expect(transport.calls.filter((call) => call.command !== "open_session" && command !== "get_contract_info")).toEqual([
       { command: "sign_file_embedded_stream", args: { args: signArgs } },
       { command: "sign_file_detached_stream", args: { args: detachedArgs } },
       {
