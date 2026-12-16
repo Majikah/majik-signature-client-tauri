@@ -593,4 +593,24 @@ describe("version-aware buffered signing facade", () => {
 
 
 
+
+  it("rejects detached-only TSA options in embedded V2 batch signing at runtime", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const initialCalls = transport.calls.length;
+
+    expect(() => client.batchSignFilesVersioned({
+      files: [{
+        input: { path: "/tmp/embedded-batch.pdf" },
+        options: {
+          tsa: { version: 2 } as never,
+          trustedTsaSigner: { accountId: "tsa-account" },
+        } as never,
+      }],
+    })).toThrow(/TSA attachment is supported only for detached V2 signing/);
+
+    expect(transport.calls).toHaveLength(initialCalls);
+    await client.dispose();
+  });
+
 });
