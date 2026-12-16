@@ -1,32 +1,3 @@
-/** One V2 signature verification annotated with its source and revision semantics. */
-export interface VersionedV2SignerVerification {
-  verification: StreamingVerificationResultV2;
-  keySource: "caller" | "embedded";
-  handler: string;
-  commitmentOnly: boolean;
-  revisionVersion?: number | null;
-}
-
-/** Typed aggregate V2 embedded-file verification result returned by the Rust IPC adapter. */
-export interface VersionedV2FileVerification {
-  valid: boolean;
-  revisionAware: boolean;
-  fileContentValid: boolean;
-  results: VersionedV2SignerVerification[];
-  envelope?: Json | null;
-  handler: string;
-  mimeType: string;
-  policyIntegrity: Json;
-  versionChainIntegrity: Json;
-  sealIntegrity: Json;
-  reason?: string | null;
-}
-
-/** V1 or V2 file verification. The verification detail shape is protocol-specific. */
-export type VersionedFileVerifyResult =
-  | { protocolVersion: 1; valid: boolean; verification: VerifyResult }
-  | { protocolVersion: 2; valid: boolean; verification: VersionedV2FileVerification };
-
 /**
  * Wire types for the signature plugin (camelCase JSON). They mirror `majik_signature_client::ipc`.
  * Results that are rich crate-native structures (envelope info, seal info, order results, ...) are
@@ -409,35 +380,6 @@ export interface VersionedVerifyFileArgs {
   options?: VersionedFileVerifyOptions;
   source?: HistorySource;
 }
-
-/** One V2 signature verification annotated with its source and revision semantics. */
-export interface VersionedV2SignerVerification {
-  verification: StreamingVerificationResultV2;
-  keySource: "caller" | "embedded";
-  handler: string;
-  commitmentOnly: boolean;
-  revisionVersion?: number | null;
-}
-
-/** Typed aggregate V2 embedded-file verification result returned by the Rust IPC adapter. */
-export interface VersionedV2FileVerification {
-  valid: boolean;
-  revisionAware: boolean;
-  fileContentValid: boolean;
-  results: VersionedV2SignerVerification[];
-  envelope?: Json | null;
-  handler: string;
-  mimeType: string;
-  policyIntegrity: Json;
-  versionChainIntegrity: Json;
-  sealIntegrity: Json;
-  reason?: string | null;
-}
-
-/** V1 or V2 file verification. The verification detail shape is protocol-specific. */
-export type VersionedFileVerifyResult =
-  | { protocolVersion: 1; valid: boolean; verification: VerifyResult }
-  | { protocolVersion: 2; valid: boolean; verification: VersionedV2FileVerification };
 
 // ─── File signing ────────────────────────────────────────────────────────────
 
@@ -1875,3 +1817,31 @@ export interface PluginContractInfo {
   features: string[];
 }
 
+/** One V2 signature verification annotated with its source and revision semantics. */
+export interface VersionedV2SignerVerification {
+  verification: StreamingVerificationResultV2;
+  keySource: "caller" | "embedded";
+  handler: string;
+  commitmentOnly: boolean;
+  revisionVersion?: number | null;
+}
+
+/** Typed aggregate V2 embedded-file verification result returned by the Rust IPC adapter. */
+export interface VersionedV2FileVerification {
+  valid: boolean;
+  revisionAware: boolean;
+  fileContentValid: boolean;
+  results: VersionedV2SignerVerification[];
+  envelope?: Json | null;
+  handler: string;
+  mimeType: string;
+  policyIntegrity: Json;
+  versionChainIntegrity: Json;
+  sealIntegrity: Json;
+  reason?: string | null;
+}
+
+/** V1 or V2 file verification. The verification detail shape is protocol-specific. */
+export type VersionedFileVerifyResult =
+  | { protocolVersion: 1; valid: boolean; verification: VerifyResult }
+  | { protocolVersion: 2; valid: boolean; verification: VersionedV2FileVerification };
