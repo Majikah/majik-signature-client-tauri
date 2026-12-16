@@ -243,4 +243,63 @@ describe("version-aware buffered signing facade", () => {
     await client.dispose();
   });
 
+
+  it("maps the V2 chain, revision, order, extraction and anchor commands", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const signer = { signerId: "trusted", keys: [{ id: "classic:ed25519", publicKey: "AA==" }] };
+    const input = { path: "/tmp/final-v2.pdf" };
+
+    await client.canAnchorV2File({ input });
+    await client.extractV2Signatures({ input });
+    await client.stripV2Signature({ input, output: { path: "/tmp/clean.pdf" } });
+    await client.verifyV2FileChain({ input, expectedSigners: [signer] });
+    await client.verifyV2DetachedChain({
+      input, envelope: { path: "/tmp/file.mjksig" }, expectedSigners: [signer],
+    });
+    await client.verifyV2FileRevisions({
+      finalFile: input, revisions: [{ path: "/tmp/revision-1.pdf" }], expectedSigners: [signer],
+    });
+    await client.verifyV2DetachedRevisions({
+      finalFile: input, envelope: { path: "/tmp/file.mjksig" },
+      revisions: [{ path: "/tmp/revision-1.pdf" }], expectedSigners: [signer],
+    });
+    await client.verifyV2FileOrder({
+      input, expectedOrder: [signer], expectedSigners: [signer],
+    });
+    await client.verifyV2DetachedOrder({
+      input, envelope: { path: "/tmp/file.mjksig" },
+      expectedOrder: [signer], expectedSigners: [signer],
+    });
+
+    expect(transport.calls.slice(-9).map(({ command }) => command)).toEqual([
+      "can_anchor_v2_file",
+      "extract_v2_signatures",
+      "strip_v2_signature",
+      "verify_v2_file_chain",
+      "verify_v2_detached_chain",
+      "verify_v2_file_revisions",
+      "verify_v2_detached_revisions",
+      "verify_v2_file_order",
+      "verify_v2_detached_order",
+    ]);
+    await client.dispose();
+  });
+
+  it("requires explicit signer trust for V2 chain verification", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const initialCalls = transport.calls.length;
+
+    expect(() => client.verifyV2FileChain({ input: { path: "/tmp/final-v2.pdf" } }))
+      .toThrow(/expectedSigners/);
+    expect(() => client.verifyV2FileOrder({
+      input: { path: "/tmp/final-v2.pdf" },
+      expectedOrder: [],
+      allowEmbeddedSigners: true,
+    })).toThrow(/expectedOrder/);
+    expect(transport.calls).toHaveLength(initialCalls);
+    await client.dispose();
+  });
+
 });
