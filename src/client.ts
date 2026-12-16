@@ -463,13 +463,16 @@ function validateTsaIdentityV2(identity: TsaIdentityV2): void {
 }
 
 function validateBatchEmbeddedSignArgs(args: BatchEmbeddedSignArgsV2): void {
-  if (!Array.isArray(args.files) || args.files.length > 10_000) {
-    throw new TypeError("files must contain no more than 10000 items.");
+  if (!Array.isArray(args.files) || args.files.length === 0 || args.files.length > 10_000) {
+    throw new TypeError("files must contain between 1 and 10000 items.");
   }
   let inlineDataBytes = 0;
   args.files.forEach((file, index) => {
     validateFileInputMetadata(file.input, "files[" + index + "].input");
     if (file.options) {
+      if (file.options.tsa !== undefined || file.options.trustedTsaSigner !== undefined) {
+        throw new TypeError("TSA attachment is supported only for detached V2 signing, not embedded batch signing.");
+      }
       validateVersionedFileSignArgs({
         input: file.input,
         output: file.output,
@@ -478,7 +481,8 @@ function validateBatchEmbeddedSignArgs(args: BatchEmbeddedSignArgsV2): void {
     }
     if ("data" in file.input) inlineDataBytes += file.input.data.length;
   });
-  if (inlineDataBytes > 1_500_000_000) {
+  const maxBase64PayloadBytes = Math.ceil((1024 * 1024 * 1024) / 3) * 4;
+  if (inlineDataBytes > maxBase64PayloadBytes) {
     throw new TypeError("Combined inline file data exceeds the buffered 1 GiB limit.");
   }
 }
@@ -1776,8 +1780,8 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     validateSessionContext(args.sessionContext);
     validateV2SignerRefs(args.expectedSigners, "expectedSigners");
     validateOptionalV2SignerRef(args.trustedTsaSigner, "trustedTsaSigner");
-    if (args.tsa !== undefined && args.trustedTsaSigner === undefined) {
-      throw new TypeError("trustedTsaSigner is required when a session TSA token is attached.");
+    if ((args.tsa === undefined) !== (args.trustedTsaSigner === undefined)) {
+      throw new TypeError("tsa and trustedTsaSigner must be supplied together for V2 session signing.");
     }
     if (args.existingEnvelope !== undefined) validateFileInputMetadata(args.existingEnvelope, "existingEnvelope");
     if (args.output?.path !== undefined) validateBoundedText(args.output.path, "output.path", 4096);
