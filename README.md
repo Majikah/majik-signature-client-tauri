@@ -93,6 +93,7 @@ const textCheck = await majik.verifyTextVersioned({
 
 const signedFile = await majik.signFileVersioned({
   input: { path: "C:\\docs\\contract.pdf" },
+  output: { path: "C:\\docs\\contract.signed.pdf" },
   options: { v2: { algorithms: ["classic:ed25519", "pq:ml-dsa-87"] } },
 });
 
