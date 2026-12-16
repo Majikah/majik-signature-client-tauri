@@ -124,6 +124,15 @@ import type {
   VerifyTextArgs,
 } from "./types.js";
 
+import type {
+  VersionedSignatureRecordResult,
+  VerifyVersionedSignatureArgs,
+  VerifyVersionedCommitmentArgs,
+  VerifyVersionedDigestArgs,
+  VersionedRecordVerificationResult,
+} from "./types.js";
+
+
 /** Registered Tauri plugin name used by command invocations. */
 export const SIGNATURE_PLUGIN = "majik-signature-client";
 /** Combined key-client and signature-client state event channel. */
@@ -319,6 +328,21 @@ function validateVersionedProtocolSelection(
   if (requireSelection && protocolVersion === undefined && v1 === undefined && v2 === undefined) {
     throw new TypeError("Detached verification requires protocolVersion: 1 or 2.");
   }
+}
+
+
+function validateVersionedRecordVerificationArgs(
+  signature: string,
+  expectedSigner: object,
+  now?: string,
+): void {
+  if (!signature?.trim()) throw new TypeError("signature must be a non-empty record.");
+  validateBoundedText(signature, "signature", 16 * 1024 * 1024);
+  if (!expectedSigner || typeof expectedSigner !== "object" ||
+    Object.keys(expectedSigner).length === 0) {
+    throw new TypeError("expectedSigner must contain independently trusted signer material.");
+  }
+  if (now !== undefined) validateBoundedText(now, "now", 128);
 }
 
 function validateVersionedSignTextArgs(args: VersionedSignTextArgs): void {
@@ -1336,6 +1360,83 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     return this.invoke<SignTextResult>(
       "sign_text",
       compact({ text, options, ctx }),
+    );
+  }
+
+
+  /** Parse a raw JSON or canonical Base64 V1/V2 record without authenticating it. */
+  parseVersionedSignature(input: string): Promise<VersionedSignatureRecordResult> {
+    if (!input?.trim()) throw new TypeError("input must be a non-empty signature record.");
+    validateBoundedText(input, "input", 16 * 1024 * 1024);
+    return this.invoke<VersionedSignatureRecordResult>(
+      "parse_versioned_signature",
+      compact({ input }),
+    );
+  }
+
+  /** Parse the canonical Base64 serialization of a V1/V2 record. */
+  deserializeVersionedSignature(serialized: string): Promise<VersionedSignatureRecordResult> {
+    if (!serialized?.trim()) throw new TypeError("serialized must be a non-empty signature record.");
+    validateBoundedText(serialized, "serialized", 16 * 1024 * 1024);
+    return this.invoke<VersionedSignatureRecordResult>(
+      "deserialize_versioned_signature",
+      compact({ serialized }),
+    );
+  }
+
+  /** Parse a bounded CBOR record from a path or small inline FileInput. */
+  parseVersionedSignatureCbor(input: FileInput): Promise<VersionedSignatureRecordResult> {
+    if (!input || typeof input !== "object") {
+      throw new TypeError("input must be a FileInput object.");
+    }
+    return this.invoke<VersionedSignatureRecordResult>(
+      "parse_versioned_signature_cbor",
+      compact({ input }),
+    );
+  }
+
+  /** Verify original content bytes using independently trusted expected-signer material. */
+  verifyVersionedSignature(
+    args: VerifyVersionedSignatureArgs,
+  ): Promise<VersionedRecordVerificationResult> {
+    validateVersionedRecordVerificationArgs(args.signature, args.expectedSigner, args.now);
+    if (!args.content || typeof args.content !== "object") {
+      throw new TypeError("content must be a FileInput object.");
+    }
+    return this.invoke<VersionedRecordVerificationResult>(
+      "verify_versioned_signature",
+      compact({ args }),
+    );
+  }
+
+  /** Verify the signed commitment only; this does not verify original content bytes. */
+  verifyVersionedCommitment(
+    args: VerifyVersionedCommitmentArgs,
+  ): Promise<VersionedRecordVerificationResult> {
+    validateVersionedRecordVerificationArgs(args.signature, args.expectedSigner, args.now);
+    return this.invoke<VersionedRecordVerificationResult>(
+      "verify_versioned_commitment",
+      compact({ args }),
+    );
+  }
+
+  /** Verify a digest independently established by the caller against a signed commitment. */
+  verifyVersionedDigest(
+    args: VerifyVersionedDigestArgs,
+  ): Promise<VersionedRecordVerificationResult> {
+    validateVersionedRecordVerificationArgs(args.signature, args.expectedSigner, args.now);
+    if (typeof args.expectedDigest !== "string" &&
+      (!args.expectedDigest || typeof args.expectedDigest !== "object" ||
+        typeof args.expectedDigest.alg !== "string" ||
+        typeof args.expectedDigest.hash !== "string")) {
+      throw new TypeError("expectedDigest must be a Base64 digest or tagged { alg, hash } value.");
+    }
+    if (args.expectedSessionContextHash !== undefined) {
+      validateBoundedText(args.expectedSessionContextHash, "expectedSessionContextHash", 256);
+    }
+    return this.invoke<VersionedRecordVerificationResult>(
+      "verify_versioned_digest",
+      compact({ args }),
     );
   }
 
