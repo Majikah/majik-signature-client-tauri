@@ -70,13 +70,56 @@ creation and recovery; the mandatory core account keys remain included.
 JavaScript strings short-lived and never log or persist them. MJKKEY import/export transfers the
 encrypted account container; it is not a plaintext private-key export.
 
+## Version-aware buffered signing and verification (2.3.2)
+
+The facade exposes additive methods backed by the Rust client's version-aware buffered IPC. New signing methods default to V2; pass `protocolVersion: 1` and a `v1` options object only when legacy wire compatibility is required.
+
+```ts
+const signedText = await majik.signTextVersioned({
+  text: "Approve the attached agreement",
+  options: {
+    v2: {
+      algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
+      hashAlgorithm: "hash:sha-512",
+    },
+  },
+});
+
+const textCheck = await majik.verifyTextVersioned({
+  text: "Approve the attached agreement",
+  signature: signedText.serialized,
+  target: { accountId: majik.getActiveAccountId()! },
+});
+
+const signedFile = await majik.signFileVersioned({
+  input: { path: "C:\\docs\\contract.pdf" },
+  options: { v2: { algorithms: ["classic:ed25519", "pq:ml-dsa-87"] } },
+});
+
+const fileCheck = await majik.verifyFileVersioned({
+  input: { path: signedFile.file.path! },
+  options: { v2: { expectedSigners: [{ accountId: majik.getActiveAccountId()! }] } },
+});
+```
+
+The corresponding APIs are `signTextVersioned`, `verifyTextVersioned`,
+`signFileVersioned`, `signFileDetachedVersioned`, and `verifyFileVersioned`.
+Embedded verification can auto-detect V1/V2. Detached verification requires a selected
+protocol version, either directly or through its V1/V2 options. The returned V2
+verification object retains per-signer results and policy, revision-chain and seal integrity
+rather than being reduced to the legacy V1 result shape.
+
+The existing unversioned buffered methods remain V1 compatibility operations in this release.
+Native-path streaming continues to use its existing V2-default APIs and explicit V1 compatibility
+methods.
+
 ## Native plugin compatibility
 
-This facade release requires `tauri-plugin-majik-signature-client` **2.3.1 or later**.
+This facade release requires `tauri-plugin-majik-signature-client` **2.3.2 or later**.
 The V2 native-path prior-revision and MJKSMAP batch methods invoke commands introduced in
-native plugin 2.3.1. Earlier plugin releases do not register those commands and will report
+native plugin 2.3.1; the version-aware buffered APIs in this release require native plugin 2.3.2. Earlier plugin releases do not register those commands and will report
 them as unavailable. The plugin in turn depends on the published
-`majik-signature-client 2.3.1` Rust crate.
+`majik-signature-client 2.3.2` Rust crate.
 
 If your Tauri application uses a restrictive capability allowlist, grant the individual permissions
 needed by the operations your webview calls:

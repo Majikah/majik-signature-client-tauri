@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3.2
+
+- Align the facade with `tauri-plugin-majik-signature-client 2.3.2` and the published Rust client 2.3.2.
+- Add typed V2-default, explicit-V1 buffered text and file signing methods plus version-aware text and file verification methods.
+- Preserve V1/V2 signature records, algorithm-tagged V2 hashes and complete V2 file-integrity results across the Tauri IPC boundary.
+- Add protocol-selection, signer-input and detached-verification preflight validation with command-mapping regression tests.
+- Document the new buffered command surface and update npm release metadata.
+
+
 ## 2.3.1
 
 - Align the facade with `tauri-plugin-majik-signature-client 2.3.1` and the published Rust client 2.3.1.

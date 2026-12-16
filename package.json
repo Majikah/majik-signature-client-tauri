@@ -1,7 +1,7 @@
 {
   "name": "@majikah/majik-signature-client-tauri",
-  "version": "2.3.1",
-  "description": "Typed TypeScript facade over the Tauri signature plugin with crypto-agile account keys, native-path V2 revisions and V2 MJKSMAP streaming.",
+  "version": "2.3.2",
+  "description": "Typed TypeScript facade over the Tauri signature plugin with V1/V2 buffered signing, verification and crypto-agile native-path streaming.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

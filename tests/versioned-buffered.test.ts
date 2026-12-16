@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+
+import { MajikSignatureClientTauri, type Transport } from "../src/index.js";
+
+class FakeTransport implements Transport {
+  calls: Array<{ command: string; args: Record<string, unknown> | undefined }> = [];
+
+  async invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+    this.calls.push({ command, args });
+    if (command === "open_session") {
+      return {
+        report: null,
+        snapshot: { accounts: [], activeAccountId: null, status: [] },
+      } as T;
+    }
+    return undefined as T;
+  }
+
+  async listen<T>(_event: string, _handler: (payload: T) => void): Promise<() => void> {
+    return () => undefined;
+  }
+}
+
+describe("version-aware buffered signing facade", () => {
+  it("maps all V1/V2 buffered operations to the 2.3.2 native IPC commands", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+
+    const signText = {
+      text: "versioned text",
+      options: {
+        v2: {
+          algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
+          hashAlgorithm: "hash:sha-512",
+        },
+      },
+      ctx: { accountId: "local-account", source: "gui" as const },
+    };
+    const verifyText = {
+      text: "versioned text",
+      signature: "eyJ2ZXJzaW9uIjoyfQ==",
+      target: { accountId: "trusted-account" },
+    };
+    const signFile = {
+      input: { path: "/tmp/source.pdf" },
+      output: { path: "/tmp/signed.pdf" },
+      options: {
+        v2: {
+          algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
+          hashAlgorithm: "hash:sha-512",
+          expectedSigners: [{ accountId: "local-account" }],
+          saveHistoryPayload: false,
+        },
+      },
+    };
+    const signDetached = {
+      input: { path: "/tmp/source.pdf" },
+      output: { path: "/tmp/source.mjksig" },
+      options: {
+        v2: {
+          algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
+          existingEnvelope: { path: "/tmp/prior.mjksig" },
+        },
+      },
+    };
+    const verifyFile = {
+      input: { path: "/tmp/signed.pdf" },
+      options: {
+        v2: {
+          expectedSigners: [{ accountId: "trusted-account" }],
+          allowEmbeddedSigners: false,
+          algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
+        },
+      },
+    };
+
+    await client.signTextVersioned(signText);
+    await client.verifyTextVersioned(verifyText);
+    await client.signFileVersioned(signFile);
+    await client.signFileDetachedVersioned(signDetached);
+    await client.verifyFileVersioned(verifyFile);
+
+    expect(transport.calls.filter(({ command }) => command !== "open_session")).toEqual([
+      { command: "sign_text_versioned", args: { args: signText } },
+      { command: "verify_text_versioned", args: { args: verifyText } },
+      { command: "sign_file_versioned", args: { args: signFile } },
+      { command: "sign_file_detached_versioned", args: { args: signDetached } },
+      { command: "verify_file_versioned", args: { args: verifyFile } },
+    ]);
+
+    await client.dispose();
+  });
+
+  it("rejects conflicting V1/V2 requests and detached verification without a selected protocol before IPC", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const initialCalls = transport.calls.length;
+
+    expect(() => client.signTextVersioned({
+      text: "mixed protocol",
+      options: { v1: {}, v2: { algorithms: ["classic:ed25519"] } },
+    })).toThrow(/both V1 and V2 options/i);
+
+    expect(() => client.signFileVersioned({
+      input: { path: "/tmp/source.pdf" },
+      options: { protocolVersion: 1, v2: { algorithms: ["classic:ed25519"] } },
+    })).toThrow(/V2 options require protocolVersion: 2/i);
+
+    expect(() => client.verifyFileVersioned({
+      input: { path: "/tmp/source.pdf" },
+      envelope: { path: "/tmp/source.mjksig" },
+    })).toThrow(/Detached verification requires protocolVersion/i);
+
+    expect(transport.calls).toHaveLength(initialCalls);
+    await client.dispose();
+  });
+
+  it("requires explicit protocol selection for detached verification but permits embedded auto-detection", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+
+    const embedded = { input: { path: "/tmp/signed.pdf" } };
+    const detached = {
+      input: { path: "/tmp/source.pdf" },
+      envelope: { path: "/tmp/source.mjksig" },
+      options: { protocolVersion: 2 as const, v2: { allowEmbeddedSigners: true } },
+    };
+
+    await client.verifyFileVersioned(embedded);
+    await client.verifyFileVersioned(detached);
+
+    expect(transport.calls.slice(-2)).toEqual([
+      { command: "verify_file_versioned", args: { args: embedded } },
+      { command: "verify_file_versioned", args: { args: detached } },
+    ]);
+    await client.dispose();
+  });
+});

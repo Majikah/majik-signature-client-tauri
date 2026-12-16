@@ -111,6 +111,16 @@ import type {
   VerifyMapArgs,
   VerifyResult,
   VerifyTarget,
+  VersionedSignTextArgs,
+  VersionedSignTextResult,
+  VersionedVerifyTextArgs,
+  VersionedVerifyTextResult,
+  VersionedSignFileArgs,
+  VersionedSignedFile,
+  VersionedSignDetachedFileArgs,
+  VersionedDetachedSignedFile,
+  VersionedVerifyFileArgs,
+  VersionedFileVerifyResult,
   VerifyTextArgs,
 } from "./types.js";
 
@@ -287,6 +297,109 @@ function validateFileInputMetadata(input: FileInput, field: string): void {
   if (input.mimeType !== undefined) validateBoundedText(input.mimeType, "mimeType", 1_024);
 }
 
+
+function validateVersionedProtocolSelection(
+  protocolVersion: number | undefined,
+  v1: object | undefined,
+  v2: object | undefined,
+  requireSelection = false,
+): void {
+  if (protocolVersion !== undefined && protocolVersion !== 1 && protocolVersion !== 2) {
+    throw new TypeError("protocolVersion must be 1 or 2.");
+  }
+  if (v1 !== undefined && v2 !== undefined) {
+    throw new TypeError("A versioned request cannot contain both V1 and V2 options.");
+  }
+  if (protocolVersion === 1 && v2 !== undefined) {
+    throw new TypeError("V2 options require protocolVersion: 2.");
+  }
+  if (protocolVersion === 2 && v1 !== undefined) {
+    throw new TypeError("V1 options require protocolVersion: 1.");
+  }
+  if (requireSelection && protocolVersion === undefined && v1 === undefined && v2 === undefined) {
+    throw new TypeError("Detached verification requires protocolVersion: 1 or 2.");
+  }
+}
+
+function validateVersionedSignTextArgs(args: VersionedSignTextArgs): void {
+  if (!args.text?.trim()) throw new TypeError("text must be a non-empty string.");
+  validateVersionedProtocolSelection(
+    args.options?.protocolVersion,
+    args.options?.v1,
+    args.options?.v2,
+  );
+  if (args.options?.v2?.algorithms) {
+    validateKeyIdList(args.options.v2.algorithms, "options.v2.algorithms");
+  }
+  if (args.options?.v2?.hashAlgorithm !== undefined) {
+    validateBoundedText(args.options.v2.hashAlgorithm, "options.v2.hashAlgorithm", 128);
+  }
+}
+
+function validateVersionedVerifyTextArgs(args: VersionedVerifyTextArgs): void {
+  if (!args.text?.trim()) throw new TypeError("text must be a non-empty string.");
+  if (!args.signature?.trim()) throw new TypeError("signature must be a non-empty string.");
+  const target = args.target;
+  if (target?.accountId && target.contactId) {
+    throw new TypeError("Choose either target.accountId or target.contactId, not both.");
+  }
+  if ((target?.accountId || target?.contactId) && target.expectedSignerV2) {
+    throw new TypeError("Choose a local account/contact or target.expectedSignerV2, not both.");
+  }
+  if (target?.expectedSignerV2) {
+    validateStreamingExpectedSignerV2(target.expectedSignerV2, "target.expectedSignerV2");
+  }
+}
+
+function validateVersionedFileSignArgs(args: VersionedSignFileArgs | VersionedSignDetachedFileArgs): void {
+  validateVersionedProtocolSelection(
+    args.options?.protocolVersion,
+    args.options?.v1,
+    args.options?.v2,
+  );
+  if (args.ctx?.accountId !== undefined) validateBoundedText(args.ctx.accountId, "ctx.accountId", 256);
+  if (args.options?.v1?.expectedSigners) {
+    validateExpectedSigners(args.options.v1.expectedSigners);
+  }
+  const v2 = args.options?.v2;
+  if (v2) {
+    validateStreamingV2SignOptions(v2);
+    if (v2.contentType !== undefined) validateBoundedText(v2.contentType, "options.v2.contentType", 1_024);
+    if (v2.timestamp !== undefined) validateBoundedText(v2.timestamp, "options.v2.timestamp", 128);
+    if (v2.validUntil !== undefined) validateBoundedText(v2.validUntil, "options.v2.validUntil", 128);
+    if (v2.mimeType !== undefined) validateBoundedText(v2.mimeType, "options.v2.mimeType", 1_024);
+    if (v2.message !== undefined) validateBoundedText(v2.message, "options.v2.message", 4_096);
+    if (v2.forceFallback !== undefined && typeof v2.forceFallback !== "boolean") {
+      throw new TypeError("options.v2.forceFallback must be a boolean.");
+    }
+    if (v2.saveHistoryPayload !== undefined && typeof v2.saveHistoryPayload !== "boolean") {
+      throw new TypeError("options.v2.saveHistoryPayload must be a boolean.");
+    }
+  }
+}
+
+function validateVersionedVerifyFileArgs(args: VersionedVerifyFileArgs): void {
+  validateVersionedProtocolSelection(
+    args.options?.protocolVersion,
+    args.options?.v1,
+    args.options?.v2,
+    args.envelope !== undefined,
+  );
+  if (args.options?.v1) validateVerificationTarget(args.options.v1);
+  const v2 = args.options?.v2;
+  if (v2) {
+    validateStreamingSignerRefs(v2.expectedSigners, "options.v2.expectedSigners");
+    validateKeyIdList(v2.algorithms, "options.v2.algorithms");
+    if (v2.now !== undefined) validateBoundedText(v2.now, "options.v2.now", 128);
+    if (v2.mimeType !== undefined) validateBoundedText(v2.mimeType, "options.v2.mimeType", 1_024);
+    if (v2.allowEmbeddedSigners !== undefined && typeof v2.allowEmbeddedSigners !== "boolean") {
+      throw new TypeError("options.v2.allowEmbeddedSigners must be a boolean.");
+    }
+    if (v2.forceFallback !== undefined && typeof v2.forceFallback !== "boolean") {
+      throw new TypeError("options.v2.forceFallback must be a boolean.");
+    }
+  }
+}
 
 function validateStreamingProtocolVersion(protocolVersion?: 1 | 2, v2?: object): void {
   if (protocolVersion !== undefined && protocolVersion !== 1 && protocolVersion !== 2) {
@@ -1226,9 +1339,27 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     );
   }
 
+/** Sign text using V2 by default or an explicit V1 compatibility override. */
+  signTextVersioned(args: VersionedSignTextArgs): Promise<VersionedSignTextResult> {
+    validateVersionedSignTextArgs(args);
+    return this.invoke<VersionedSignTextResult>(
+      "sign_text_versioned",
+      compact({ args }),
+    );
+  }
+
 /** Invoke the native verify_text operation. */
   verifyText(args: VerifyTextArgs): Promise<VerifyResult> {
     return this.invoke<VerifyResult>("verify_text", compact({ args }));
+  }
+
+/** Verify a V1 or V2 text record while preserving its protocol-specific result. */
+  verifyTextVersioned(args: VersionedVerifyTextArgs): Promise<VersionedVerifyTextResult> {
+    validateVersionedVerifyTextArgs(args);
+    return this.invoke<VersionedVerifyTextResult>(
+      "verify_text_versioned",
+      compact({ args }),
+    );
   }
 
 /** Invoke the native get_signature_metadata operation. */
@@ -1489,6 +1620,21 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     return this.invoke<DetachedSigned>("sign_file_detached", compact({ args }));
   }
 
+/** Sign a buffered file using V2 by default or an explicit V1 override. */
+  signFileVersioned(args: VersionedSignFileArgs): Promise<VersionedSignedFile> {
+    validateVersionedFileSignArgs(args);
+    return this.invoke<VersionedSignedFile>("sign_file_versioned", compact({ args }));
+  }
+
+/** Sign a buffered file into a detached V1/V2 MJKSIG envelope. V2 is the default. */
+  signFileDetachedVersioned(args: VersionedSignDetachedFileArgs): Promise<VersionedDetachedSignedFile> {
+    validateVersionedFileSignArgs(args);
+    return this.invoke<VersionedDetachedSignedFile>(
+      "sign_file_detached_versioned",
+      compact({ args }),
+    );
+  }
+
   /** Sign a SignRoom document using the issued challenge and revision-chain commitment. */
 /** Invoke the native sign_session_file operation. */
   signSessionFile(args: SignSessionFileArgs): Promise<SessionSigned> {
@@ -1595,6 +1741,15 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
   ): Promise<VerifyResult[]> {
     return this.invoke<VerifyResult[]>(
       "verify_file_detached_all_signatures",
+      compact({ args }),
+    );
+  }
+
+/** Verify embedded V1/V2 files or detached envelopes without flattening V2 integrity data. */
+  verifyFileVersioned(args: VersionedVerifyFileArgs): Promise<VersionedFileVerifyResult> {
+    validateVersionedVerifyFileArgs(args);
+    return this.invoke<VersionedFileVerifyResult>(
+      "verify_file_versioned",
       compact({ args }),
     );
   }
