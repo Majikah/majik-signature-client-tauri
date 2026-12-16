@@ -130,6 +130,10 @@ import type {
   VerifyVersionedCommitmentArgs,
   VerifyVersionedDigestArgs,
   VersionedRecordVerificationResult,
+  InspectV2FileArgs,
+  VersionedV2FileInspection,
+  SealV2FileArgs,
+  SealedV2FileResult,
 } from "./types.js";
 
 
@@ -1363,6 +1367,28 @@ export class MajikSignatureClientTauri extends MajikKeyClientTauri {
     );
   }
 
+
+
+  /** Inspect V2 envelope metadata, signer state, external anchors and seal integrity. */
+  inspectV2File(args: InspectV2FileArgs): Promise<VersionedV2FileInspection> {
+    validateFileInputMetadata(args.input, "input");
+    if (args.mimeType !== undefined) validateBoundedText(args.mimeType, "mimeType", 255);
+    return this.invoke<VersionedV2FileInspection>("inspect_v2_file", compact({ args }));
+  }
+
+  /** Add a V2 integrity seal to an existing V2 file. */
+  sealV2File(args: SealV2FileArgs): Promise<SealedV2FileResult> {
+    validateFileInputMetadata(args.input, "input");
+    validateBoundedText(args.sealedBy, "sealedBy", 256);
+    if (!args.sealedBy.trim()) throw new TypeError("sealedBy must not be empty.");
+    if (args.timestamp !== undefined) validateBoundedText(args.timestamp, "timestamp", 128);
+    if (args.mimeType !== undefined) validateBoundedText(args.mimeType, "mimeType", 255);
+    if (args.hashAlgorithm !== undefined) validateBoundedText(args.hashAlgorithm, "hashAlgorithm", 128);
+    if (args.forceFallback !== undefined && typeof args.forceFallback !== "boolean") {
+      throw new TypeError("forceFallback must be a boolean.");
+    }
+    return this.invoke<SealedV2FileResult>("seal_v2_file", compact({ args }));
+  }
 
   /** Parse a raw JSON or canonical Base64 V1/V2 record without authenticating it. */
   parseVersionedSignature(input: string): Promise<VersionedSignatureRecordResult> {
