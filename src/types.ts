@@ -1519,7 +1519,7 @@ export interface MajikTsaPayloadV2 {
 }
 
 /** V2 TSA token attached to a signature record or returned by the TSA signing API. */
-export interface MajikTimestampV2 {
+export interface MajikTimestampV2 extends MajikTimestamp {
   version: number;
   payloadVersion: number;
   id: string;
