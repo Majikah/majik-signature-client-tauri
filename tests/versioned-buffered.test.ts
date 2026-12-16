@@ -203,4 +203,44 @@ describe("version-aware buffered signing facade", () => {
     await client.dispose();
   });
 
+
+  it("maps V2 inspection and sealing to their dedicated native commands", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const inspectArgs = {
+      input: { path: "/tmp/signed-v2.pdf" },
+      mimeType: "application/pdf",
+      forceFallback: true,
+    };
+    const sealArgs = {
+      input: { path: "/tmp/signed-v2.pdf" },
+      sealedBy: "trusted-operator",
+      hashAlgorithm: "hash:sha-512",
+      output: { path: "/tmp/sealed-v2.pdf", overwrite: true },
+    };
+
+    await client.inspectV2File(inspectArgs);
+    await client.sealV2File(sealArgs);
+
+    expect(transport.calls.slice(-2)).toEqual([
+      { command: "inspect_v2_file", args: { args: inspectArgs } },
+      { command: "seal_v2_file", args: { args: sealArgs } },
+    ]);
+    await client.dispose();
+  });
+
+  it("rejects invalid V2 sealer metadata before IPC", async () => {
+    const transport = new FakeTransport();
+    const client = await MajikSignatureClientTauri.open({ transport });
+    const initialCalls = transport.calls.length;
+
+    expect(() => client.sealV2File({
+      input: { path: "/tmp/signed-v2.pdf" },
+      sealedBy: " ",
+    })).toThrow(/sealedBy/);
+
+    expect(transport.calls).toHaveLength(initialCalls);
+    await client.dispose();
+  });
+
 });
