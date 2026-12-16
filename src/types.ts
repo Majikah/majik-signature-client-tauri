@@ -204,6 +204,184 @@ export interface VerifyTextArgs {
   source?: HistorySource;
 }
 
+// ─── Version-aware buffered signing and verification (Rust client 2.3.2) ────
+
+/** Algorithm-agile V2 text-signing options. */
+export interface VersionedSignTextV2Options {
+  algorithms?: KeyId[];
+  hashAlgorithm?: string;
+  contentType?: string;
+  timestamp?: string;
+  validUntil?: string;
+}
+
+/** Protocol selection for version-aware text signing; V2 is the default. */
+export interface VersionedSignTextOptions {
+  protocolVersion?: 1 | 2;
+  v1?: SignTextOptions;
+  v2?: VersionedSignTextV2Options;
+}
+
+/** Version-aware text-signing request. */
+export interface VersionedSignTextArgs {
+  text: string;
+  options?: VersionedSignTextOptions;
+  ctx?: Ctx;
+}
+
+/** Result of V1/V2 text signing, retaining the exact protocol-specific record and tagged V2 hash. */
+export interface VersionedSignTextResult {
+  signature: Json;
+  serialized: string;
+  protocolVersion: 1 | 2;
+  signerId: string;
+  contentHash: string;
+  contentHashAlgorithm?: string;
+  contentHashEntry?: { alg: string; hash: string };
+  timestamp: string;
+  contentType: string | null;
+}
+
+/** Trusted target for version-aware text verification. */
+export interface VersionedVerifyTextTarget {
+  accountId?: string;
+  contactId?: string;
+  expectedSignerV2?: ExpectedSignerV2;
+  now?: string;
+}
+
+/** Version-aware text verification request. */
+export interface VersionedVerifyTextArgs {
+  text: string;
+  /** Canonical Base64 serialization or raw JSON string for a V1/V2 record. */
+  signature: string;
+  target?: VersionedVerifyTextTarget;
+  source?: HistorySource;
+}
+
+/** Protocol-tagged text verification; verification preserves its V1 or V2 result shape. */
+export interface VersionedVerifyTextResult {
+  protocolVersion: 1 | 2;
+  valid: boolean;
+  verification: Json;
+}
+
+/** V2 file-version metadata supplied to the buffered file-signing IPC. */
+export interface VersionedFileVersionV2Input {
+  version: number;
+  timestamp: string;
+  contentHash: { alg: string; hash: string };
+  previousVersionHash?: { alg: string; hash: string };
+  createdBy?: string;
+  message?: string;
+}
+
+/** V2 options for buffered embedded and detached file signing. */
+export interface VersionedFileSigningV2Options {
+  algorithms?: KeyId[];
+  hashAlgorithm?: string;
+  contentType?: string;
+  timestamp?: string;
+  validUntil?: string;
+  mimeType?: string;
+  forceFallback?: boolean;
+  existingEnvelope?: FileInput;
+  fileVersion?: VersionedFileVersionV2Input;
+  message?: string;
+  policy?: StreamingEnvelopePolicyOptionsV2;
+  expectedSigners?: StreamingSignerRefV2[];
+  saveHistoryPayload?: boolean;
+}
+
+/** V1/V2 protocol selection for embedded buffered file signing. */
+export interface VersionedFileSignOptions {
+  protocolVersion?: 1 | 2;
+  v1?: SignFileOptions;
+  v2?: VersionedFileSigningV2Options;
+}
+
+/** V1 detached options supported by the version-aware IPC, including prior-file metadata. */
+export interface VersionedDetachedSignV1Options extends SignDetachedOptions {
+  priorFile?: FileInput;
+  sessionContextHash?: string;
+}
+
+/** V1/V2 protocol selection for detached buffered file signing. */
+export interface VersionedDetachedFileSignOptions {
+  protocolVersion?: 1 | 2;
+  v1?: VersionedDetachedSignV1Options;
+  v2?: VersionedFileSigningV2Options;
+}
+
+/** Version-aware embedded signing request. */
+export interface VersionedSignFileArgs {
+  input: FileInput;
+  output?: OutputTarget;
+  options?: VersionedFileSignOptions;
+  ctx?: Ctx;
+}
+
+/** Version-aware detached signing request. */
+export interface VersionedSignDetachedFileArgs {
+  input: FileInput;
+  output?: OutputTarget;
+  strippedOutput?: OutputTarget;
+  options?: VersionedDetachedFileSignOptions;
+  ctx?: Ctx;
+}
+
+/** Version-aware embedded signing result. */
+export interface VersionedSignedFile {
+  file: BytesOutput;
+  signature: Json;
+  protocolVersion: 1 | 2;
+  handler: string;
+  mimeType: string;
+  envelope?: Json;
+}
+
+/** Version-aware detached signing result. */
+export interface VersionedDetachedSignedFile {
+  envelope: BytesOutput;
+  stripped?: BytesOutput;
+  signature: Json;
+  protocolVersion: 1 | 2;
+  handler: string;
+  mimeType: string;
+}
+
+/** V2 signer-trust and format options for buffered file verification. */
+export interface VersionedVerifyFileV2Options {
+  algorithms?: KeyId[];
+  expectedSigners?: StreamingSignerRefV2[];
+  allowEmbeddedSigners?: boolean;
+  now?: string;
+  mimeType?: string;
+  forceFallback?: boolean;
+}
+
+/** Protocol and trust options for embedded or detached file verification. */
+export interface VersionedFileVerifyOptions {
+  protocolVersion?: 1 | 2;
+  v1?: VerifyTarget;
+  v2?: VersionedVerifyFileV2Options;
+}
+
+/** Version-aware embedded or detached verification request. */
+export interface VersionedVerifyFileArgs {
+  input: FileInput;
+  envelope?: FileInput;
+  options?: VersionedFileVerifyOptions;
+  source?: HistorySource;
+}
+
+/** Version-aware file verification, preserving all V2 signer and envelope-integrity details. */
+export interface VersionedFileVerifyResult {
+  protocolVersion: 1 | 2;
+  valid: boolean;
+  verification: Json;
+}
+
 // ─── File signing ────────────────────────────────────────────────────────────
 
 /** Public TypeScript wire shape for SignFileOptions in the signature-client facade. */
