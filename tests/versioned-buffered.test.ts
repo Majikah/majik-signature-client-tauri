@@ -13,6 +13,23 @@ class FakeTransport implements Transport {
         snapshot: { accounts: [], activeAccountId: null, status: [] },
       } as T;
     }
+    if (command === "get_contract_info") {
+      return {
+        apiVersion: "2.3.2",
+        contractVersion: "2.3.2",
+        commandCount: 197,
+        features: [
+          "versioned-record-parse-verify",
+          "v2-inspection-seal",
+          "v2-chain-revision-order",
+          "v2-buffered-batch-sign-verify",
+          "v2-signroom-session",
+          "v2-tsa-sign-verify",
+          "v2-detached-mjksmap",
+          "v2-detached-tsa-attachment",
+        ],
+      } as T;
+    }
     return undefined as T;
   }
 
@@ -80,7 +97,7 @@ describe("version-aware buffered signing facade", () => {
     await client.signFileDetachedVersioned(signDetached);
     await client.verifyFileVersioned(verifyFile);
 
-    expect(transport.calls.filter(({ command }) => command !== "open_session")).toEqual([
+    expect(transport.calls.filter(({ command }) => command !== "open_session" && command !== "get_contract_info")).toEqual([
       { command: "sign_text_versioned", args: { args: signText } },
       { command: "verify_text_versioned", args: { args: verifyText } },
       { command: "sign_file_versioned", args: { args: signFile } },
